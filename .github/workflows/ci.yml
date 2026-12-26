@@ -45,9 +45,22 @@ jobs:
         run: ./gradlew lintDebug
 
       - name: Run unit and snapshot tests
-        # Runs the unit tests, comparing the snapshots with the images in app/src/test/snapshots.
-        # Run `./gradlew recordRoborazziDebug` to record them again.
-        run: ./gradlew verifyRoborazziDebug
+        # Runs the unit tests, comparing the snapshots with the images in app/src/test/snapshots,
+        # and writes the coverage report. Run `./gradlew recordRoborazziDebug` to record the
+        # snapshots again. Both tasks run in one build, so that the tests run once.
+        run: ./gradlew verifyRoborazziDebug jacocoUnitTestReport
+
+      - name: Upload coverage to Coveralls
+        uses: coverallsapp/github-action@v2.3.8
+        with:
+          file: app/build/reports/jacoco/jacocoUnitTestReport/jacocoUnitTestReport.xml
+          format: jacoco
+          base-path: app/src/main/java
+          # One part of the run's coverage: the coverage job merges it with the UI tests'.
+          parallel: true
+          flag-name: unit-tests
+          # A Coveralls outage shouldn't fail the build.
+          fail-on-error: false
 
       - name: Upload reports
         if: failure()
@@ -96,7 +109,17 @@ jobs:
           target: google_atd
           arch: x86_64
           profile: pixel_6
-          script: ./gradlew connectedDebugAndroidTest
+          script: ./gradlew connectedDebugAndroidTest jacocoUiTestReport
+
+      - name: Upload coverage to Coveralls
+        uses: coverallsapp/github-action@v2.3.8
+        with:
+          file: app/build/reports/jacoco/jacocoUiTestReport/jacocoUiTestReport.xml
+          format: jacoco
+          base-path: app/src/main/java
+          parallel: true
+          flag-name: ui-tests
+          fail-on-error: false
 
       - name: Upload reports
         if: failure()
@@ -107,3 +130,17 @@ jobs:
             app/build/reports/androidTests
             app/build/outputs/androidTest-results
           retention-days: 7
+
+  coverage:
+    name: Coverage
+    # Tells Coveralls that both parts of the run's coverage are in, so that it merges them.
+    # It runs even when a test job fails, so that the Coveralls build is never left open.
+    needs: [test, ui-tests]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: coverallsapp/github-action@v2.3.8
+        with:
+          parallel-finished: true
+          carryforward: unit-tests,ui-tests
+          fail-on-error: false

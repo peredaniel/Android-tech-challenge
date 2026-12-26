@@ -24,6 +24,7 @@ espressoCore = "3.7.0"
 androidxTestRunner = "1.7.0"
 uiautomator = "2.4.1"
 spotless = "8.12.0"
+jacoco = "0.8.16"
 ktlint = "1.8.0"
 
 [libraries]

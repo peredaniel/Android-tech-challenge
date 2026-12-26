@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
     alias(libs.plugins.roborazzi)
+    jacoco
 }
 
 kotlin {
@@ -30,6 +31,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Records the coverage of the instrumented UI tests with JaCoCo (see jacocoUiTestReport).
+            enableAndroidTestCoverage = true
+        }
         release {
             optimization {
                 enable = true
@@ -51,6 +56,9 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    testCoverage {
+        jacocoVersion = libs.versions.jacoco.get()
     }
     lint {
         warningsAsErrors = true
@@ -123,4 +131,89 @@ dependencies {
 // `./gradlew verifyRoborazziDebug` compares against them.
 roborazzi {
     outputDir.set(file("src/test/snapshots"))
+}
+
+// Code coverage, with JaCoCo, of the unit tests and of the instrumented UI tests. Only the app's
+// own code counts: the code Hilt, Dagger and the Compose compiler generate is left out.
+val generatedClasses =
+    listOf(
+        // Hilt and Dagger
+        "dagger.hilt.internal.aggregatedroot.codegen.*",
+        "dagger.hilt.internal.processedrootsentinel.codegen.*",
+        "hilt_aggregated_deps.*",
+        "*.Hilt_*",
+        "*_HiltModules*",
+        "*_HiltComponents*",
+        "*_ComponentTreeDeps",
+        "*_GeneratedInjector",
+        "*_Factory",
+        "*_Factory\$*",
+        "*_Provide*Factory",
+        "*_Provide*Factory\$*",
+        "*_Impl",
+        "*_MembersInjector",
+        "*.Dagger*",
+        // The Compose compiler
+        "*.ComposableSingletons*",
+        // Android
+        "*.BuildConfig",
+    )
+
+// The JaCoCo version Gradle's plugin uses for the unit tests and the reports. AGP instruments
+// the UI tests with the same version (testCoverage.jacocoVersion).
+jacoco {
+    toolVersion = libs.versions.jacoco.get()
+}
+
+// The unit and snapshot tests run with Gradle's JaCoCo agent. Robolectric loads the app's classes
+// in its own class loader, which JaCoCo skips unless it includes classes with no location; and
+// the agent mustn't instrument the JDK's own classes.
+tasks.withType<Test>().configureEach {
+    extensions.configure<JacocoTaskExtension> {
+        isIncludeNoLocationClasses = true
+        excludes = listOf("jdk.internal.*")
+    }
+}
+
+/** A coverage report of the app's own classes, from the [executionData] files in the build folder. */
+fun JacocoReport.coverageOf(vararg executionData: String) {
+    group = "verification"
+    // The classes as the tests run them, after Hilt's bytecode transform (and, for the UI tests,
+    // before JaCoCo instruments them): the coverage data only matches these.
+    classDirectories.setFrom(
+        fileTree(layout.buildDirectory.dir("intermediates/classes/debug/transformDebugClassesWithAsm/dirs")) {
+            // "*.Hilt_*" becomes "**/Hilt_*.class".
+            exclude(generatedClasses.map { "**/" + it.removePrefix("*.").replace('.', '/') + ".class" })
+        },
+    )
+    sourceDirectories.setFrom(layout.projectDirectory.dir("src/main/java"))
+    this.executionData.setFrom(fileTree(layout.buildDirectory) { include(*executionData) })
+    dependsOn("transformDebugClassesWithAsm")
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+
+val unitTestCoverage = "jacoco/testDebugUnitTest.exec"
+val uiTestCoverage = "outputs/code_coverage/debugAndroidTest/connected/**/*.ec"
+
+// Each report is in app/build/reports/jacoco/<task>/, as HTML and as XML (for Coveralls).
+tasks.register<JacocoReport>("jacocoUnitTestReport") {
+    description = "Runs the unit and snapshot tests and writes their coverage."
+    coverageOf(unitTestCoverage)
+    dependsOn("testDebugUnitTest")
+}
+
+tasks.register<JacocoReport>("jacocoUiTestReport") {
+    description = "Writes the coverage of the last connectedDebugAndroidTest run (it doesn't run the tests)."
+    coverageOf(uiTestCoverage)
+    mustRunAfter("connectedDebugAndroidTest")
+}
+
+tasks.register<JacocoReport>("jacocoReport") {
+    description = "Runs the unit tests and writes the coverage of both them and the last connectedDebugAndroidTest run."
+    coverageOf(unitTestCoverage, uiTestCoverage)
+    dependsOn("testDebugUnitTest")
+    mustRunAfter("connectedDebugAndroidTest")
 }
