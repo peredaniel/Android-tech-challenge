@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.hilt)
     alias(libs.plugins.roborazzi)
     alias(libs.plugins.kover)
+    jacoco
 }
 
 kotlin {
@@ -31,6 +32,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Records the coverage of the instrumented UI tests with JaCoCo (see jacocoUiTestReport).
+            enableAndroidTestCoverage = true
+        }
         release {
             optimization {
                 enable = true
@@ -52,6 +57,9 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    testCoverage {
+        jacocoVersion = libs.versions.jacoco.get()
     }
     lint {
         warningsAsErrors = true
@@ -126,35 +134,72 @@ roborazzi {
     outputDir.set(file("src/test/snapshots"))
 }
 
-// Code coverage of the unit and snapshot tests: `./gradlew koverHtmlReportDebug` (to read) or
-// `koverXmlReportDebug` (for Coveralls), in app/build/reports/kover/. Only the app's own code
-// counts: the code Hilt and the Compose compiler generate is left out.
+// Code coverage, uploaded to Coveralls, which merges the two reports. Only the app's own code
+// counts: the code Hilt, Dagger and the Compose compiler generate is left out.
+val generatedClasses =
+    listOf(
+        // Hilt and Dagger
+        "dagger.hilt.internal.aggregatedroot.codegen.*",
+        "dagger.hilt.internal.processedrootsentinel.codegen.*",
+        "hilt_aggregated_deps.*",
+        "*.Hilt_*",
+        "*_HiltModules*",
+        "*_HiltComponents*",
+        "*_ComponentTreeDeps",
+        "*_GeneratedInjector",
+        "*_Factory",
+        "*_Factory\$*",
+        "*_Provide*Factory",
+        "*_Provide*Factory\$*",
+        "*_Impl",
+        "*_MembersInjector",
+        "*.Dagger*",
+        // The Compose compiler
+        "*.ComposableSingletons*",
+        // Android
+        "*.BuildConfig",
+    )
+
+// The unit and snapshot tests, with Kover: `./gradlew koverHtmlReportDebug` (to read) or
+// `koverXmlReportDebug` (for Coveralls), in app/build/reports/kover/.
 kover {
     reports {
         filters {
             excludes {
-                classes(
-                    // Hilt and Dagger
-                    "dagger.hilt.internal.aggregatedroot.codegen.*",
-                    "hilt_aggregated_deps.*",
-                    "*.Hilt_*",
-                    "*_HiltModules*",
-                    "*_HiltComponents*",
-                    "*_ComponentTreeDeps",
-                    "*_GeneratedInjector",
-                    "*_Factory",
-                    "*_Factory\$*",
-                    "*_Provide*Factory",
-                    "*_Provide*Factory\$*",
-                    "*_Impl",
-                    "*_MembersInjector",
-                    "*.Dagger*",
-                    // The Compose compiler
-                    "*.ComposableSingletons*",
-                    // Android
-                    "*.BuildConfig",
-                )
+                classes(generatedClasses)
             }
         }
+    }
+}
+
+// The instrumented UI tests, with JaCoCo (Kover only measures JVM tests):
+// `./gradlew connectedDebugAndroidTest jacocoUiTestReport`, in app/build/reports/jacoco/.
+jacoco {
+    toolVersion = libs.versions.jacoco.get()
+}
+
+tasks.register<JacocoReport>("jacocoUiTestReport") {
+    group = "verification"
+    description = "Writes the coverage of the last connectedDebugAndroidTest run."
+    // Only orders the two in the same build: the report doesn't run the tests.
+    mustRunAfter("connectedDebugAndroidTest")
+    dependsOn("transformDebugClassesWithAsm")
+    // The classes as the APK has them, after Hilt's bytecode transform and before JaCoCo
+    // instruments them: the coverage data only matches these.
+    classDirectories.setFrom(
+        fileTree(layout.buildDirectory.dir("intermediates/classes/debug/transformDebugClassesWithAsm/dirs")) {
+            // "*.Hilt_*" becomes "**/Hilt_*.class".
+            exclude(generatedClasses.map { "**/" + it.removePrefix("*.").replace('.', '/') + ".class" })
+        },
+    )
+    sourceDirectories.setFrom(layout.projectDirectory.dir("src/main/java"))
+    executionData.setFrom(
+        fileTree(layout.buildDirectory.dir("outputs/code_coverage/debugAndroidTest/connected")) {
+            include("**/*.ec")
+        },
+    )
+    reports {
+        xml.required = true
+        html.required = true
     }
 }
