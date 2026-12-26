@@ -48,13 +48,12 @@ jobs:
         # Runs the unit tests, comparing the snapshots with the images in app/src/test/snapshots,
         # and writes the coverage report. Run `./gradlew recordRoborazziDebug` to record the
         # snapshots again. Both tasks run in one build, so that the tests run once.
-        run: ./gradlew verifyRoborazziDebug koverXmlReportDebug
+        run: ./gradlew verifyRoborazziDebug jacocoUnitTestReport
 
       - name: Upload coverage to Coveralls
         uses: coverallsapp/github-action@v2.3.8
         with:
-          # Kover writes its XML report in JaCoCo's format.
-          file: app/build/reports/kover/reportDebug.xml
+          file: app/build/reports/jacoco/jacocoUnitTestReport/jacocoUnitTestReport.xml
           format: jacoco
           base-path: app/src/main/java
           # One part of the run's coverage: the coverage job merges it with the UI tests'.
