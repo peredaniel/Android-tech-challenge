@@ -18,9 +18,9 @@ The app is built one branch at a time, and each branch is merged into `develop` 
 2. ✅ `tooling/project-setup`: `rootProject.name = "SingAlong"`, `applicationId`/`namespace` `com.prietomartinez.techchallenge`, Gradle 9.9.4, Kotlin 2.4.21, Java 21, up-to-date libraries, Hilt with KSP (`SingAlongApplication` + `@AndroidEntryPoint` `MainActivity`), and a theme with the iOS system colours. `MainActivity` shows a placeholder until the home screen lands.
 3. ✅ `tooling/github-actions`: CI on GitHub Actions (`.github/workflows/ci.yml`): build, Android Lint and unit tests on `ubuntu-latest` with JDK 21.
 4. ✅ `refactor/code-style`: ktlint 1.8 through Spotless (`.editorconfig`, `android_studio` style), Android Lint with warnings as errors, and a style check as the first CI step.
+5. ✅ `feature/search-service`: `SearchResponse`, the Retrofit `SearchApi`, `SearchService`/`DefaultSearchService` with `SearchServiceException`, the Hilt `ConfigurationModule`/`NetworkModule`/`ServiceModule`, and MockWebServer tests.
 
 Still to do (the plan can change with the user):
-5. `feature/search-service`: API models, Retrofit service, errors, Hilt network module, MockWebServer tests.
 6. `feature/search-repository`: domain models, mappers and repository, with fake-service tests and JSON fixtures.
 7. `feature/home-screen`: the home ViewModel and UI (search, scopes, debounce, states, rails, cards, placeholder, launcher icon), with ViewModel tests.
 8. `feature/track-details`: navigation, the details screen, the Media3 player, orientation, and the details tests.
@@ -52,7 +52,7 @@ This is the source of truth for behavior. It matches the iOS app.
   - `attribute` is `artistTerm`, `songTerm` or `albumTerm`.
   - iOS replaces spaces in the term with `+`. Retrofit encodes them as `%20`, which the API accepts too.
 - Response: `{ "resultCount": Int, "results": [Result] }`. The fields used from each `Result` are `artistId` (Int), `artistName`, `trackId` (Int), `trackName`, `artworkUrl100`, `previewUrl` (**optional**), `primaryGenreName`, `country` and `releaseDate` (ISO 8601, e.g. `2013-03-29T07:00:00Z`). Ignore unknown keys.
-- Errors have their own types, matching the iOS `SearchServiceError`: invalid URL, unexpected status code (any non-2xx, with the code) and parsing error. Network errors pass through unchanged. **Cancellation is never an error.**
+- Errors have their own types, matching the iOS `SearchServiceError`: unexpected status code (any non-2xx, with the code) and parsing error. Network errors pass through unchanged. **Cancellation is never an error.** iOS also has `invalidURL` and `invalidQueryParameters`; on Android, Retrofit is built by Hilt, so an invalid base URL fails at launch instead (the user's choice), and Retrofit can't build an invalid query.
 
 ### Domain
 
@@ -110,7 +110,8 @@ This is the source of truth for behavior. It matches the iOS app.
 - Compose BOM 2026.12.00 (Compose 1.13, Material 3), `activity-compose` 1.13.1, `core-ktx` 1.20.0, `lifecycle` 2.11.1.
 - Hilt 2.61 with KSP: `SingAlongApplication` (`@HiltAndroidApp`) and `MainActivity` (`@AndroidEntryPoint`).
 - Code style: Spotless 8.12.0 running ktlint 1.8.0; Android Lint from AGP (see Conventions).
-- Tests: JUnit 4.13.2, AndroidX Test (`ext-junit` 1.3.0, Espresso 3.7.0), Compose UI test.
+- Networking: Retrofit 3.0.0 with its kotlinx.serialization converter, OkHttp 5.5.1, kotlinx.serialization 1.13.0 (`org.jetbrains.kotlin.plugin.serialization`), kotlinx.coroutines 1.11.0.
+- Tests: JUnit 4.13.2, `kotlin-test` (`assertFailsWith`…), kotlinx-coroutines-test, OkHttp MockWebServer (`mockwebserver3`), AndroidX Test (`ext-junit` 1.3.0, Espresso 3.7.0), Compose UI test.
 - Theme (`ui/theme/`): a fixed Material 3 scheme built from UIKit's system colours (system blue, grays, backgrounds, secondary label), light and dark. **Dynamic colour is off**: the app looks the same on every device, like the iOS app, and the snapshots stay deterministic. The XML window theme has a `values-night` variant, so dark mode doesn't flash white at launch.
 
 When adding or updating a dependency, use the latest **stable** version and look it up (Google Maven / Maven Central `maven-metadata.xml`): don't trust versions from memory. The exception is a version held back for compatibility, like Kotlin (see Gotchas): prefer the newest version that works without workarounds.
@@ -134,15 +135,20 @@ Planned for the coming branches (from the brief; check the current versions in e
 | Style | SwiftFormat | ktlint (official Kotlin/Android style) through Spotless, plus Android Lint, with an `.editorconfig` |
 | Coverage | `xccov` → LCOV → Coveralls | Kover (or JaCoCo) XML → Coveralls |
 
-## Architecture (planned)
+## Architecture
 
-MVVM with Android Clean Architecture service and repository layers, like the iOS app, under `com.prietomartinez.techchallenge`:
-- **Service**: `SearchService` (interface) with a Retrofit implementation that builds the `/search` request and decodes `SearchResponse`. It throws the service errors described in the spec and passes network errors through.
-- **Repository**: `SearchRepository` (interface) with the three `suspend` use cases, mapping `SearchResponse` to the domain `Artist`/`Track` through mappers.
-- **UI**: home screen + `HomeViewModel`, details screen + `TrackDetailsViewModel` (which owns the player), and the row (an artist and their rail) and card (a track) components with small UI models.
-- **DI**: Hilt modules provide `baseUrl`, OkHttp, Retrofit and the service/repository bindings.
+MVVM with Android Clean Architecture service and repository layers, like the iOS app, under `com.prietomartinez.techchallenge`. Packages mirror the iOS folders:
+- `service/`: the network layer.
+  - `SearchService` (interface, the iOS `SearchServiceType`) and `DefaultSearchService`, which calls the Retrofit `SearchApi` and turns `HttpException` into `SearchServiceException.UnexpectedStatusCode` and `SerializationException` into `ParsingError`. It catches nothing else: `IOException`s pass through, and so does `CancellationException`, so a cancelled search is never an error. Cancelling the coroutine cancels the OkHttp call (Retrofit's `suspend` support).
+  - `service/model/SearchResponse`: the `@Serializable` API model. `previewUrl` is optional, `releaseDate` stays a string (the mappers parse it), and the ids are `Long` (iOS `Int` is 64-bit too).
+  - The service takes the term as it is: Retrofit encodes spaces as `%20`. iOS replaces them with `+` by hand, which Retrofit would send as `%2B`. The API accepts both.
+- `di/`: Hilt modules, all in `SingletonComponent`.
+  - `ConfigurationModule` provides the `@BaseUrl` string (`https://itunes.apple.com/`, with the trailing slash Retrofit needs). It's on its own so that UI tests can replace it with `@TestInstallIn`.
+  - `NetworkModule` provides `Json` (`ignoreUnknownKeys`), `OkHttpClient`, `Retrofit` and `SearchApi`. Its functions are plain, so tests call them to get the real configuration.
+  - `ServiceModule` binds `SearchService` to `DefaultSearchService`.
+- Planned: `repository/` (`SearchRepository` with the three `suspend` use cases and the mappers), `model/` (domain `Artist`/`Track`), `ui/` (home and details screens with their ViewModels, the row and card components).
 
-Update this section with the real package layout as the feature branches land.
+Update this section as the feature branches land.
 
 ## Tests (port the iOS suite)
 
@@ -203,6 +209,8 @@ Still to come: snapshots (`testing/snapshot-tests`), the emulator job (`testing/
 - From targetSdk 36, Android ignores orientation locks on large screens (smallest width ≥ 600 dp). The portrait-only home screen rotates there. That's expected: document it, don't fight it.
 - UI tests: match MockWebServer requests in a `Dispatcher` by **decoded query parameters**, not by the raw URL. Retrofit encodes spaces as `%20`, while iOS sends `+`.
 - Cleartext traffic to `localhost` (the mock server) needs a network security config, in debug and test builds only.
+- `DefaultSearchServiceTest` builds the real Retrofit from `NetworkModule`, pointed at `MockWebServer.url("/")`. Network errors use `SocketEffect.CloseSocket()` on request start. The cancellation test stalls the response (`SocketEffect.Stall`), starts the search with `CoroutineStart.UNDISPATCHED` (no experimental `runCurrent()`), and checks the OkHttp call was cancelled with an `EventListener`.
+- JSON fixtures live in `app/src/test/resources/` and are read with `testing/Fixtures.read("Beatles_artistTerm")`.
 - Keep test tags and labels stable, like the iOS identifiers: `welcomeLabel`, `emptyResponseLabel`, the placeholder text, the scope labels, the artist names, the cards labelled with the track name, and `Country: USA` / `Genre: Rock` on the details screen.
 - `.gitignore` commits only the shared `.idea/` files (`codeStyles/`, `inspectionProfiles/`, `vcs.xml`, `.idea/.gitignore`). Everything else under `.idea/` is per user or regenerated on Gradle sync.
 
