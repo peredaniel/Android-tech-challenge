@@ -4,7 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import com.prietomartinez.techchallenge.ui.home.HomeScreen
+import com.prietomartinez.techchallenge.ui.SingAlongNavHost
 import com.prietomartinez.techchallenge.ui.theme.SingAlongTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -15,8 +15,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             SingAlongTheme {
-                // Tapping a track opens its details once feature/track-details adds navigation.
-                HomeScreen(onTrackClick = {})
+                SingAlongNavHost()
             }
         }
     }

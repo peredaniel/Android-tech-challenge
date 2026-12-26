@@ -14,4 +14,12 @@
     <string name="search_error_title">Something went wrong</string>
     <string name="search_error_message">An error occurred while executing your search. Please try again later.</string>
     <string name="search_error_ok" tools:ignore="ButtonCase,Typos">Ok</string>
+
+    <!-- Track details screen -->
+    <string name="details_back">Back</string>
+    <string name="details_genre">Genre: %1$s</string>
+    <string name="details_country">Country: %1$s</string>
+    <string name="details_release_date">Release date: %1$s</string>
+    <string name="player_loading">Loading video</string>
+    <string name="player_unavailable">This video preview is not available.</string>
 </resources>
