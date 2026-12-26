@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "com.prietomartinez.androidtechchallenge"
+    namespace = "com.prietomartinez.techchallenge"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.prietomartinez.androidtechchallenge"
+        applicationId = "com.prietomartinez.techchallenge"
         minSdk = 28
         targetSdk = 37
         versionCode = 1

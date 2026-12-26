@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Sing Along!"
+rootProject.name = "SingAlong"
 include(":app")
