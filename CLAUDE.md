@@ -27,9 +27,9 @@ The app is built one branch at a time, and each branch is merged into `develop` 
 10. ✅ `testing/snapshot-tests`: Roborazzi snapshots of the home screen, the card, the row and the details screen (the iOS images), recorded in `app/src/test/snapshots` and verified in CI.
 11. ✅ `testing/ui-tests`: the 23 iOS UI tests as instrumented Compose tests, against a MockWebServer on the device with Hilt's `@TestInstallIn`, plus an emulator job in CI.
 12. ✅ `tooling/coverage-reports`: JaCoCo measures the unit and snapshot tests (about 84 % of lines) and the UI tests (about 96 %), and Coveralls merges the two (about 99 % of lines together). Kover was tried first and dropped: it can't measure the instrumented tests, and one tool counts both the same way.
+13. ✅ `documentation/readme`: the README, written like the iOS one: getting started, the specification, the architecture, where Android differs from iOS, the tests, the libraries, the tools, the branching strategy and the table of pull requests. Its screenshots are snapshot images from `app/src/test/snapshots`, so they change when the snapshots are recorded again.
 
 Still to do (the plan can change with the user):
-13. `documentation/readme`: the full README.
 14. The release PR, `develop -> main`.
 
 Update this section in every branch (a final `Update CLAUDE.md after …` commit is fine).
