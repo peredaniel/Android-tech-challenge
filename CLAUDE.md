@@ -22,8 +22,9 @@ The app is built one branch at a time, and each branch is merged into `develop` 
 6. ✅ `feature/search-repository`: domain `Artist`/`Track`, the `SearchResponse.Result` mappers, `SearchRepository`/`DefaultSearchRepository` bound by `RepositoryModule`, and tests with `FakeSearchService` and the iOS fixtures.
 7. ✅ `feature/home-view-model`: `HomeViewModel` with `HomeUiState`/`HomeContent` and `SearchScope`, and its tests on virtual time. (The planned `feature/home-screen` was split in two, to keep the PRs small.)
 
+8. ✅ `feature/home-screen`: the home UI (search field, scopes, states, rails, cards, error dialog) with Coil, the track placeholder, the adaptive launcher icon and the portrait lock, with the row and card models and their tests.
+
 Still to do (the plan can change with the user):
-8. `feature/home-screen`: the home UI (search field, scopes, states, rails, cards, error dialog), the track placeholder, the launcher icon and the portrait lock, with the row and card models and their tests.
 9. `feature/track-details`: navigation, the details screen, the Media3 player, orientation, and the details tests (including the iOS "details view model for a track" test, since Hilt creates the details ViewModel from the route).
 10. `testing/snapshot-tests`: Roborazzi, with the images listed below, verified in CI.
 11. `testing/ui-tests`: instrumented Compose tests with MockWebServer and Hilt test modules, plus the emulator job in CI.
@@ -112,7 +113,8 @@ This is the source of truth for behavior. It matches the iOS app.
 - Hilt 2.61 with KSP: `SingAlongApplication` (`@HiltAndroidApp`) and `MainActivity` (`@AndroidEntryPoint`).
 - Code style: Spotless 8.12.0 running ktlint 1.8.0; Android Lint from AGP (see Conventions).
 - Networking: Retrofit 3.0.0 with its kotlinx.serialization converter, OkHttp 5.5.1, kotlinx.serialization 1.13.0 (`org.jetbrains.kotlin.plugin.serialization`), kotlinx.coroutines 1.11.0.
-- `lifecycle-viewmodel` 2.11.1 (`ViewModel`, `viewModelScope`), with `@HiltViewModel`.
+- `lifecycle-viewmodel` 2.11.1 (`ViewModel`, `viewModelScope`), with `@HiltViewModel`; `lifecycle-runtime-compose` 2.11.1 (`collectAsStateWithLifecycle`) and `androidx.hilt:hilt-lifecycle-viewmodel-compose` 1.4.0 (`hiltViewModel()`).
+- Images: Coil 3.7.0 (`coil-compose`, `coil-network-okhttp`). Coil is built with Kotlin 2.5 and brings `kotlin-stdlib` 2.5.0 at runtime. That needs no workaround: only Hilt's processor reads Kotlin metadata, and it doesn't read Coil's.
 - Tests: JUnit 4.13.2, `kotlin-test` (`assertFailsWith`…), kotlinx-coroutines-test, OkHttp MockWebServer (`mockwebserver3`), AndroidX Test (`ext-junit` 1.3.0, Espresso 3.7.0), Compose UI test.
 - Theme (`ui/theme/`): a fixed Material 3 scheme built from UIKit's system colours (system blue, grays, backgrounds, secondary label), light and dark. **Dynamic colour is off**: the app looks the same on every device, like the iOS app, and the snapshots stay deterministic. The XML window theme has a `values-night` variant, so dark mode doesn't flash white at launch.
 
@@ -162,7 +164,17 @@ MVVM with Android Clean Architecture service and repository layers, like the iOS
   - Searching: each change cancels `searchJob` and launches a new one in `viewModelScope` that waits `SEARCH_DELAY` (500 ms) after a term change, or nothing after a scope change. An empty term shows `Welcome` without calling the repository. Results are sorted with `sortedBy { it.name }`; none gives `NoMatches(term)`. A `CancellationException` is rethrown, never shown; any other error logs a warning and sets `isShowingError`, keeping the previous content.
   - No dispatcher is injected: `viewModelScope` runs on `Dispatchers.Main`, which tests replace (see Gotchas), and the repository is main-safe (Retrofit's `suspend` calls don't block).
   - Unlike iOS, `HomeViewModel` doesn't create the details screen's view model: Hilt does, from the navigation route (`feature/track-details`).
-- Planned: the home UI, the details screen and its ViewModel, the row and card components.
+- `ui/components/`: the iOS `Components` folder.
+  - `SearchResultCardModel(artworkUrl, name, releaseDate)`: built from a `Track`, with the date formatted as `MMM dd, yyyy` in a given `Locale` and `ZoneId` (the device's by default, fixed in tests). A blank artwork URL becomes `null`.
+  - `SearchResultRowModel(name, tracks)`: built from an `Artist`, with the tracks newest first.
+  - `SearchResultCard` (132 dp wide, 108 dp artwork with 5 dp corners, a 10 dp rounded surface with a light gray shadow, merged semantics so it reads as one element), `SearchResultRow` (bold name and a `LazyRow` keyed by track id) and `ArtworkImage` (Coil `AsyncImage` with `R.drawable.track_placeholder` as placeholder, error and fallback).
+- `ui/home/HomeScreen.kt`: a stateful `HomeScreen` (collects the ViewModel's state) over a stateless one that takes the state and callbacks, which the snapshot tests will render.
+  - The top bar is a centred `Sing Along!` title (with the loading indicator as its action), the search field and a `SingleChoiceSegmentedButtonRow` with the scopes.
+  - The search field is an `OutlinedTextField` with a pill shape, a search icon and a clear button, not Material 3's `SearchBar`: `SearchBar` expands into a full-screen search when focused, and this field is focused all the time. A `LaunchedEffect` waits for the window to have focus, then focuses it and shows the keyboard (the keyboard doesn't open before the window has focus).
+  - Scrolling or touching the results list clears the focus, which hides the keyboard.
+  - `HomeTestTags`: `welcomeLabel`, `emptyResponseLabel` (as on iOS), `searchField`, `loadingIndicator`, `resultsList`.
+  - `MainActivity` shows `HomeScreen` until navigation lands; tapping a card does nothing yet.
+- Planned: the details screen and its ViewModel, and navigation.
 
 Update this section as the feature branches land.
 
@@ -227,6 +239,9 @@ Still to come: snapshots (`testing/snapshot-tests`), the emulator job (`testing/
 - Cleartext traffic to `localhost` (the mock server) needs a network security config, in debug and test builds only.
 - `DefaultSearchServiceTest` builds the real Retrofit from `NetworkModule`, pointed at `MockWebServer.url("/")`. Network errors use `SocketEffect.CloseSocket()` on request start. The cancellation test stalls the response (`SocketEffect.Stall`), starts the search with `CoroutineStart.UNDISPATCHED` (no experimental `runCurrent()`), and checks the OkHttp call was cancelled with an `EventListener`.
 - ViewModel tests use `testing/MainDispatcherRule`, which sets `Dispatchers.Main` to a `StandardTestDispatcher`; `runTest` shares its scheduler, so the 500 ms debounce runs on virtual time (`advanceTimeBy`, `runCurrent`, `advanceUntilIdle`, which need `@OptIn(ExperimentalCoroutinesApi::class)`). `testing/FakeSearchRepository` ports the iOS `MockSearchRepository` ("error" fails, "nothing" is empty, otherwise 5/1/3 artists for artist/song/album, named in reverse order so that sorting is tested), and takes a `responseDelay` to test loading and cancellation. `testing/TestData` builds artists and tracks.
+- Lint suppressions, each for a spec requirement: the portrait lock (`LockedOrientationActivity`, `DiscouragedApi`, in the manifest), `Ok` (`ButtonCase`, `Typos`) and the `...` placeholder (`TypographyEllipsis`) in `strings.xml`, and `IconLauncherShape` for the launcher art in `app/lint.xml` (lint wants a transparent foreground; ours is the opaque iOS icon, inset 18% on a white background).
+- The launcher icon is adaptive: a white background colour, the iOS icon (`drawable-nodpi/ic_launcher_art.png`, 432 px) as foreground, and a black silhouette of the note (`ic_launcher_monochrome_art.png`) for themed icons. The track placeholder is in `drawable-mdpi` to `drawable-xxhdpi` (the iOS 1x, 2x and 3x images, plus a resized hdpi one).
+- The theme sets `secondaryContainer` to a light system blue, so the selected scope is blue like the iOS scope bar instead of Material's default purple.
 - `testOptions.unitTests.isReturnDefaultValues = true`: Android APIs like `android.util.Log` return defaults in JVM unit tests instead of throwing "Method … not mocked".
 - JSON fixtures, copied from the iOS unit tests, live in `app/src/test/resources/` and are read with `testing/Fixtures.read("Beatles_artistTerm")`. `testing/FakeSearchService` works like the iOS `MockSearchService`: it serves `<term>_<attribute>.json` (`EmptyResponse_<attribute>.json` for `""`), throws `ParsingError` when there's no fixture, records every search, and can serve a `response` of the test's own. `Jackson_songTerm.json` has 8 results without a preview, which the repository drops (32 → 24 tracks).
 - Keep test tags and labels stable, like the iOS identifiers: `welcomeLabel`, `emptyResponseLabel`, the placeholder text, the scope labels, the artist names, the cards labelled with the track name, and `Country: USA` / `Genre: Rock` on the details screen.
