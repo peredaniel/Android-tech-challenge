@@ -15,9 +15,9 @@ Both apps are portfolio pieces. Clean architecture, good tests, CI and a readabl
 The app is built one branch at a time, and each branch is merged into `develop` through a PR. Done so far:
 0. ✅ Repository setup: `develop` created from `main` and pushed. `main` stays the default branch.
 1. ✅ `documentation/claude-md`: this file, and a tidier `.gitignore` (only the shared `.idea/` files are committed).
+2. ✅ `tooling/project-setup`: `rootProject.name = "SingAlong"`, `applicationId`/`namespace` `com.prietomartinez.techchallenge`, Gradle 9.9.4, Kotlin 2.4.21, Java 21, up-to-date libraries, Hilt with KSP (`SingAlongApplication` + `@AndroidEntryPoint` `MainActivity`), and a theme with the iOS system colours. `MainActivity` shows a placeholder until the home screen lands.
 
 Still to do (the plan can change with the user):
-2. `tooling/project-setup`: update the version catalog and the template libraries, Java toolchain 21, Hilt + KSP, `@HiltAndroidApp` application and `@AndroidEntryPoint` activity, app name and theme, `rootProject.name = "SingAlong"`, `applicationId`/`namespace` `com.prietomartinez.techchallenge`.
 3. `tooling/github-actions`: CI that builds the app and runs the unit tests.
 4. `refactor/code-style`: ktlint through Spotless, plus Android Lint, in Gradle and in CI.
 5. `feature/search-service`: API models, Retrofit service, errors, Hilt network module, MockWebServer tests.
@@ -104,11 +104,17 @@ This is the source of truth for behavior. It matches the iOS app.
 
 ## Stack (as of this branch)
 
-The Android Studio template, not yet updated: AGP 9.5.3, Gradle 9.6, Kotlin 2.2.10, compile and target SDK 37, min SDK 28, a version catalog (`gradle/libs.versions.toml`) and the Compose BOM. The template libraries are old (`core-ktx` 1.10.1, `lifecycle` 2.6.1, `activity-compose` 1.8.0, `espresso` 3.5.1, Java 11), and `tooling/project-setup` updates them.
+- Gradle 9.9.4 (wrapper), AGP 9.5.3, Kotlin 2.4.21, KSP 2.3.16. Every version is in the catalog, `gradle/libs.versions.toml`.
+- Java 21 everywhere: `kotlin { jvmToolchain(21) }` for the app, and the Gradle daemon (`gradle/gradle-daemon-jvm.properties`). The foojay resolver downloads a JDK 21 when the machine lacks one.
+- compileSdk 37.2 (`release(37) { minorApiLevel = 2 }`: Compose 1.13 needs the 37.1 APIs or later), targetSdk 37, minSdk 28.
+- Compose BOM 2026.12.00 (Compose 1.13, Material 3), `activity-compose` 1.13.1, `core-ktx` 1.20.0, `lifecycle` 2.11.1.
+- Hilt 2.61 with KSP: `SingAlongApplication` (`@HiltAndroidApp`) and `MainActivity` (`@AndroidEntryPoint`).
+- Tests: JUnit 4.13.2, AndroidX Test (`ext-junit` 1.3.0, Espresso 3.7.0), Compose UI test.
+- Theme (`ui/theme/`): a fixed Material 3 scheme built from UIKit's system colours (system blue, grays, backgrounds, secondary label), light and dark. **Dynamic colour is off**: the app looks the same on every device, like the iOS app, and the snapshots stay deterministic. The XML window theme has a `values-night` variant, so dark mode doesn't flash white at launch.
 
-When adding or updating a dependency, use the latest **stable** version and look it up: don't trust versions from memory.
+When adding or updating a dependency, use the latest **stable** version and look it up (Google Maven / Maven Central `maven-metadata.xml`): don't trust versions from memory. The exception is a version held back for compatibility, like Kotlin (see Gotchas): prefer the newest version that works without workarounds.
 
-Planned (from the brief; to be confirmed against current versions in each branch):
+Planned for the coming branches (from the brief; check the current versions in each branch):
 
 | Concern | iOS | Android |
 | --- | --- | --- |
@@ -165,10 +171,13 @@ Same layers and scenarios as iOS. The iOS test names are a checklist:
 ## Build and test
 
 ```sh
-./gradlew assembleDebug          # build
-./gradlew testDebugUnitTest      # unit tests (and, later, snapshot tests)
+./gradlew assembleDebug              # build
+./gradlew testDebugUnitTest          # unit tests (and, later, snapshot tests)
+./gradlew lintDebug                  # Android Lint (report in app/build/reports/)
 ./gradlew connectedDebugAndroidTest  # instrumented tests (needs a device or emulator)
 ```
+
+Locally, the AVD `Pixel_10` (API 37) runs the instrumented tests: `$ANDROID_HOME/emulator/emulator -avd Pixel_10`.
 
 Update this section as tooling lands (style check, snapshots, coverage).
 
@@ -176,6 +185,8 @@ Update this section as tooling lands (style check, snapshots, coverage).
 
 ## Gotchas
 
+- AGP 9 compiles Kotlin itself (no `org.jetbrains.kotlin.android` plugin in the app module) and only depends on KGP 2.2.10. The root build file declares `kotlin-android` with `apply false` so that KGP 2.4.21 is on the classpath: keep it, and keep the Compose compiler plugin on the same `kotlin` version.
+- **Kotlin stays on 2.4.x** although 2.5.0 is out: Hilt 2.61's processor reads Kotlin metadata through `kotlin-metadata-jvm` 2.3.21, which supports metadata up to 2.4 only ("Provided Metadata instance has version 2.5.0"). Overriding that library on the KSP classpath works, but the user chose the conventional fix: stay on 2.4.x until a Hilt release supports Kotlin 2.5. Don't add the override.
 - From targetSdk 36, Android ignores orientation locks on large screens (smallest width ≥ 600 dp). The portrait-only home screen rotates there. That's expected: document it, don't fight it.
 - UI tests: match MockWebServer requests in a `Dispatcher` by **decoded query parameters**, not by the raw URL. Retrofit encodes spaces as `%20`, while iOS sends `+`.
 - Cleartext traffic to `localhost` (the mock server) needs a network security config, in debug and test builds only.
