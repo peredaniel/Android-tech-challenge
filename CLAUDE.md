@@ -24,12 +24,11 @@ The app is built one branch at a time, and each branch is merged into `develop` 
 8. ✅ `feature/home-screen`: the home UI (search field, scopes, states, rails, cards, error dialog) with Coil, the track placeholder, the adaptive launcher icon and the portrait lock, with the row and card models and their tests.
 
 9. ✅ `feature/track-details`: type-safe navigation, the details screen and its ViewModel, the Media3 player, rotation and full screen in landscape, and the details tests (route, UI state and ViewModel).
-
 10. ✅ `testing/snapshot-tests`: Roborazzi snapshots of the home screen, the card, the row and the details screen (the iOS images), recorded in `app/src/test/snapshots` and verified in CI.
 11. ✅ `testing/ui-tests`: the 23 iOS UI tests as instrumented Compose tests, against a MockWebServer on the device with Hilt's `@TestInstallIn`, plus an emulator job in CI.
+12. ✅ `tooling/coverage-reports`: Kover measures the coverage of the unit and snapshot tests (about 84 % of lines), and CI uploads it to Coveralls.
 
 Still to do (the plan can change with the user):
-12. `tooling/coverage-reports`: Kover and Coveralls (the user has to add the repo on coveralls.io).
 13. `documentation/readme`: the full README.
 14. The release PR, `develop -> main`.
 
@@ -118,6 +117,7 @@ This is the source of truth for behavior. It matches the iOS app.
 - Images: Coil 3.7.0 (`coil-compose`, `coil-network-okhttp`). Coil is built with Kotlin 2.5 and brings `kotlin-stdlib` 2.5.0 at runtime. That needs no workaround: only Hilt's processor reads Kotlin metadata, and it doesn't read Coil's.
 - Navigation Compose 2.10.2, with type-safe `@Serializable` routes.
 - Video: Media3 1.11.2 (`media3-exoplayer`, and `media3-ui-compose` for `ContentFrame`). Media3's Compose UI is marked `@UnstableApi`, so `TrackPlayer` opts in with `androidx.annotation.OptIn(UnstableApi::class)`: it's the official way to show a player in Compose.
+- Coverage: Kover 0.9.11 (`org.jetbrains.kotlinx.kover`, in the app module).
 - Snapshots: Roborazzi 1.84.0 (`roborazzi`, `roborazzi-compose`, `roborazzi-junit-rule`, and its Gradle plugin) on Robolectric 4.18.1, which runs API 37 on the JVM.
 - Tests: MockK 1.14.13 (for Media3's `Player`, an interface too big for a hand-written fake), `lifecycle-viewmodel-testing` 2.11.1 (`viewModelScenario`, which clears the ViewModel on `close()`), JUnit 4.13.2, `kotlin-test` (`assertFailsWith`…), kotlinx-coroutines-test, OkHttp MockWebServer (`mockwebserver3`), AndroidX Test (`ext-junit` 1.3.0, `runner` 1.7.0, Espresso 3.7.0), Compose UI test, UI Automator 2.4.1 (rotating the device in the UI tests), `hilt-android-testing` 2.61.
 - Theme (`ui/theme/`): a fixed Material 3 scheme built from UIKit's system colours (system blue, grays, backgrounds, secondary label), light and dark. **Dynamic colour is off**: the app looks the same on every device, like the iOS app, and the snapshots stay deterministic. The XML window theme has a `values-night` variant, so dark mode doesn't flash white at launch.
@@ -231,6 +231,7 @@ Same layers and scenarios as iOS. The iOS test names are a checklist:
 ./gradlew assembleDebug              # build
 ./gradlew testDebugUnitTest          # unit tests (snapshot tests run, but compare nothing)
 ./gradlew verifyRoborazziDebug       # unit tests, comparing the snapshots with app/src/test/snapshots
+./gradlew koverHtmlReportDebug       # unit tests, with a coverage report in app/build/reports/kover/htmlDebug/
 ./gradlew recordRoborazziDebug       # unit tests, recording the snapshots again
 ./gradlew lintDebug                  # Android Lint (report in app/build/reports/)
 ./gradlew connectedDebugAndroidTest  # instrumented tests (needs a device or emulator)
@@ -240,12 +241,15 @@ Locally, the AVD `Pixel_10` (API 37) runs the instrumented tests: `$ANDROID_HOME
 
 After a change to the UI, run `recordRoborazziDebug`, look at the changed images (`git diff --stat app/src/test/snapshots`, then open them) and commit them with the change. A failed `verifyRoborazziDebug` leaves `<name>_actual.png` and `<name>_compare.png` in `app/build/outputs/roborazzi/`.
 
-Update this section as tooling lands (coverage).
+**Coverage**: Kover measures the unit and snapshot tests (`testDebugUnitTest`), with the reports in `app/build/reports/kover/` (`htmlDebug/` to read, `reportDebug.xml` for Coveralls). The filters in `app/build.gradle.kts` leave out the code Hilt and Dagger generate (`Hilt_*`, `*_Factory`, `*_Provide*Factory`, `*_MembersInjector`, `*_HiltModules`, `hilt_aggregated_deps`…), the Compose compiler's `ComposableSingletons` and `BuildConfig`; the app's own code all counts, Compose UI and Hilt modules included. The instrumented UI tests aren't measured (Kover only measures JVM tests), so `MainActivity`, `SingAlongApplication`, `SingAlongNavHost` and `ExoTrackPlayerFactory`, which only they run, show as uncovered.
+
+Update this section as tooling lands.
 
 **CI** (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `develop` and `main` (and by hand, `workflow_dispatch`). It has two jobs, which run in parallel on `ubuntu-latest` with Temurin JDK 21.
 
 `Build and test`:
-- runs `spotlessCheck` first, then `assembleDebug`, `lintDebug` and `verifyRoborazziDebug` (the unit tests and the snapshots), as separate steps so a failure shows where it happened;
+- runs `spotlessCheck` first, then `assembleDebug`, `lintDebug` and `verifyRoborazziDebug koverXmlReportDebug` (the unit tests, the snapshots and the coverage report, in one build so that the tests run once), as separate steps so a failure shows where it happened;
+- uploads the coverage to Coveralls with `coverallsapp/github-action` (`format: jacoco`, which Kover's XML follows, and `base-path: app/src/main/java`, so Coveralls finds the sources). It has `fail-on-error: false`: a Coveralls outage, or the repo not being enabled there, doesn't fail CI. The user enables the repo on coveralls.io; the job's `GITHUB_TOKEN` is enough after that;
 - caches Gradle with `gradle/actions/setup-gradle`, which also validates the wrapper jar. Only runs on `develop` and `main` write the cache; other branches read it;
 - cancels superseded runs of the same branch (`concurrency`);
 - uploads `app/build/reports`, `app/build/test-results` and `app/build/outputs/roborazzi` (the snapshot diffs) as the `reports` artifact when it fails.
@@ -257,7 +261,7 @@ Update this section as tooling lands (coverage).
 
 compileSdk 37.2 isn't always preinstalled on the runner: AGP downloads it (the runner has the SDK licences accepted).
 
-Still to come: coverage (`tooling/coverage-reports`: Kover XML of the app sources only, with no generated Hilt or Compose code and no tests, uploaded to Coveralls with `coverallsapp/github-action` and `fail-on-error: false`). README badges: CI, Coveralls, min SDK, Kotlin.
+README badges (`documentation/readme`): CI, Coveralls, min SDK, Kotlin.
 
 ## Gotchas
 
