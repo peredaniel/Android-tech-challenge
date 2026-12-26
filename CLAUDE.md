@@ -29,8 +29,12 @@ The app is built one branch at a time, and each branch is merged into `develop` 
 12. ✅ `tooling/coverage-reports`: JaCoCo measures the unit and snapshot tests (about 84 % of lines) and the UI tests (about 96 %), and Coveralls merges the two (about 99 % of lines together). Kover was tried first and dropped: it can't measure the instrumented tests, and one tool counts both the same way.
 13. ✅ `documentation/readme`: the README, written like the iOS one: getting started, the specification, the architecture, where Android differs from iOS, the tests, the libraries, the tools, the branching strategy and the table of pull requests. Its screenshots are snapshot images from `app/src/test/snapshots`, so they change when the snapshots are recorded again.
 
-Still to do (the plan can change with the user):
-14. The release PR, `develop -> main`.
+14. ✅ The release PR #14, `develop -> main`: the first release of the app. `main` has its merge commit, which `develop` doesn't; their files are the same.
+15. ✅ `documentation/claude-md-release`: this status, after the release.
+
+The plan is complete. Possible next steps, each one a branch of its own if the user wants it:
+- Move the snapshot tests to Compose's `v2` test rule (`androidx.compose.ui.test.junit4.v2.createComposeRule`): the current `createComposeRule` is deprecated since Compose 1.13. The `v2` APIs queue coroutines on a `StandardTestDispatcher` instead of running them at once, so check the snapshots still match.
+- Kotlin 2.5, once a Hilt release supports its metadata (see Gotchas), and ktlint 2, once Spotless can run it.
 
 Update this section in every branch (a final `Update CLAUDE.md after …` commit is fine).
 
@@ -124,7 +128,7 @@ This is the source of truth for behavior. It matches the iOS app.
 
 When adding or updating a dependency, use the latest **stable** version and look it up (Google Maven / Maven Central `maven-metadata.xml`): don't trust versions from memory. The exception is a version held back for compatibility, like Kotlin (see Gotchas): prefer the newest version that works without workarounds.
 
-Planned for the coming branches (from the brief; check the current versions in each branch):
+How each part of the iOS app maps to Android (the plan from the brief, now built):
 
 | Concern | iOS | Android |
 | --- | --- | --- |
@@ -158,7 +162,7 @@ MVVM with Android Clean Architecture service and repository layers, like the iOS
   - `Artist(id, name, tracks)` and `Track(id, artist, name, previewUrl, artworkUrl, genre, country, releaseDate)` are plain classes that are equal by `id` (a data class would compare every property). A track's `artist` has no tracks.
   - `previewUrl` is nullable (iOS uses `""`); the repository only returns tracks that have one, and the details screen shows its message for `null`. `artworkUrl` is never missing in the API.
   - `releaseDate` is a `java.time.Instant` (iOS keeps a `Double` of seconds); one that can't be parsed becomes `Instant.EPOCH`, as iOS uses 0.
-  - No `Comparable` and no `fallback` instances as on iOS: the home ViewModel sorts with `sortedBy`, and fallbacks will be added with the components that need them.
+  - No `Comparable` and no `fallback` instances as on iOS: the home ViewModel sorts with `sortedBy`, and the tests build the iOS fallback track themselves (`TestData.fallbackTrack`).
 - `repository/`: the data layer above the service.
   - `SearchRepository` (the iOS `SearchRepositoryType`) and `DefaultSearchRepository`, which searches with `media`/`entity` `musicVideo`, `limit` 200 and the scope's `attribute` (`artistTerm`, `songTerm`, `albumTerm`). It drops the results with no `previewUrl` and groups the rest with `groupBy { artistId }`, which keeps the order in which each artist first appears. Errors pass through.
   - `SearchResultMappers.kt`: `SearchResponse.Result.toArtist()`/`toTrack()`, the iOS `Artist+Mapper`/`Track+Mapper`. They live in the data layer, so `model/` doesn't depend on the API model.
@@ -271,7 +275,7 @@ Update this section as tooling lands.
 
 compileSdk 37.2 isn't always preinstalled on the runner: AGP downloads it (the runner has the SDK licences accepted).
 
-README badges (`documentation/readme`): CI, Coveralls, min SDK, Kotlin.
+The README's CI and Coveralls badges show `main`, which CI runs on when a release is merged. It also has min SDK and Kotlin badges: update them if those change.
 
 ## Gotchas
 
