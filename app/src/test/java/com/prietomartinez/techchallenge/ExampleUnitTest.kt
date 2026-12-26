@@ -1,4 +1,4 @@
-package com.prietomartinez.androidtechchallenge
+package com.prietomartinez.techchallenge
 
 import org.junit.Test
 
