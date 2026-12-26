@@ -19,9 +19,9 @@ The app is built one branch at a time, and each branch is merged into `develop` 
 3. ✅ `tooling/github-actions`: CI on GitHub Actions (`.github/workflows/ci.yml`): build, Android Lint and unit tests on `ubuntu-latest` with JDK 21.
 4. ✅ `refactor/code-style`: ktlint 1.8 through Spotless (`.editorconfig`, `android_studio` style), Android Lint with warnings as errors, and a style check as the first CI step.
 5. ✅ `feature/search-service`: `SearchResponse`, the Retrofit `SearchApi`, `SearchService`/`DefaultSearchService` with `SearchServiceException`, the Hilt `ConfigurationModule`/`NetworkModule`/`ServiceModule`, and MockWebServer tests.
+6. ✅ `feature/search-repository`: domain `Artist`/`Track`, the `SearchResponse.Result` mappers, `SearchRepository`/`DefaultSearchRepository` bound by `RepositoryModule`, and tests with `FakeSearchService` and the iOS fixtures.
 
 Still to do (the plan can change with the user):
-6. `feature/search-repository`: domain models, mappers and repository, with fake-service tests and JSON fixtures.
 7. `feature/home-screen`: the home ViewModel and UI (search, scopes, debounce, states, rails, cards, placeholder, launcher icon), with ViewModel tests.
 8. `feature/track-details`: navigation, the details screen, the Media3 player, orientation, and the details tests.
 9. `testing/snapshot-tests`: Roborazzi, with the images listed below, verified in CI.
@@ -57,7 +57,7 @@ This is the source of truth for behavior. It matches the iOS app.
 ### Domain
 
 - `Artist(id, name, tracks)`, equal by id. `Track(id, artist, name, previewUrl, artworkUrl, genre, country, releaseDate)`, equal by id.
-- The repository has three use cases, `searchMusicVideos(artist|song|album)`. It:
+- The repository has three use cases, `searchMusicVideos(artist|song|album)` on iOS, `searchMusicVideosByArtist|BySong|ByAlbum` here (Kotlin can't overload three `(String)` functions by parameter name). It:
   - **drops results with no `previewUrl`**,
   - groups the rest by `artistId`, keeping the order in which each artist first appears.
 - The home ViewModel sorts artists **alphabetically by name**. Each artist's rail shows its tracks **newest first**.
@@ -146,7 +146,16 @@ MVVM with Android Clean Architecture service and repository layers, like the iOS
   - `ConfigurationModule` provides the `@BaseUrl` string (`https://itunes.apple.com/`, with the trailing slash Retrofit needs). It's on its own so that UI tests can replace it with `@TestInstallIn`.
   - `NetworkModule` provides `Json` (`ignoreUnknownKeys`), `OkHttpClient`, `Retrofit` and `SearchApi`. Its functions are plain, so tests call them to get the real configuration.
   - `ServiceModule` binds `SearchService` to `DefaultSearchService`.
-- Planned: `repository/` (`SearchRepository` with the three `suspend` use cases and the mappers), `model/` (domain `Artist`/`Track`), `ui/` (home and details screens with their ViewModels, the row and card components).
+- `model/`: the domain models.
+  - `Artist(id, name, tracks)` and `Track(id, artist, name, previewUrl, artworkUrl, genre, country, releaseDate)` are plain classes that are equal by `id` (a data class would compare every property). A track's `artist` has no tracks.
+  - `previewUrl` is nullable (iOS uses `""`); the repository only returns tracks that have one, and the details screen shows its message for `null`. `artworkUrl` is never missing in the API.
+  - `releaseDate` is a `java.time.Instant` (iOS keeps a `Double` of seconds); one that can't be parsed becomes `Instant.EPOCH`, as iOS uses 0.
+  - No `Comparable` and no `fallback` instances as on iOS: the home ViewModel sorts with `sortedBy`, and fallbacks will be added with the components that need them.
+- `repository/`: the data layer above the service.
+  - `SearchRepository` (the iOS `SearchRepositoryType`) and `DefaultSearchRepository`, which searches with `media`/`entity` `musicVideo`, `limit` 200 and the scope's `attribute` (`artistTerm`, `songTerm`, `albumTerm`). It drops the results with no `previewUrl` and groups the rest with `groupBy { artistId }`, which keeps the order in which each artist first appears. Errors pass through.
+  - `SearchResultMappers.kt`: `SearchResponse.Result.toArtist()`/`toTrack()`, the iOS `Artist+Mapper`/`Track+Mapper`. They live in the data layer, so `model/` doesn't depend on the API model.
+- `di/RepositoryModule` binds `SearchRepository` to `DefaultSearchRepository`.
+- Planned: `ui/` (home and details screens with their ViewModels, the row and card components).
 
 Update this section as the feature branches land.
 
@@ -210,7 +219,7 @@ Still to come: snapshots (`testing/snapshot-tests`), the emulator job (`testing/
 - UI tests: match MockWebServer requests in a `Dispatcher` by **decoded query parameters**, not by the raw URL. Retrofit encodes spaces as `%20`, while iOS sends `+`.
 - Cleartext traffic to `localhost` (the mock server) needs a network security config, in debug and test builds only.
 - `DefaultSearchServiceTest` builds the real Retrofit from `NetworkModule`, pointed at `MockWebServer.url("/")`. Network errors use `SocketEffect.CloseSocket()` on request start. The cancellation test stalls the response (`SocketEffect.Stall`), starts the search with `CoroutineStart.UNDISPATCHED` (no experimental `runCurrent()`), and checks the OkHttp call was cancelled with an `EventListener`.
-- JSON fixtures live in `app/src/test/resources/` and are read with `testing/Fixtures.read("Beatles_artistTerm")`.
+- JSON fixtures, copied from the iOS unit tests, live in `app/src/test/resources/` and are read with `testing/Fixtures.read("Beatles_artistTerm")`. `testing/FakeSearchService` works like the iOS `MockSearchService`: it serves `<term>_<attribute>.json` (`EmptyResponse_<attribute>.json` for `""`), throws `ParsingError` when there's no fixture, records every search, and can serve a `response` of the test's own. `Jackson_songTerm.json` has 8 results without a preview, which the repository drops (32 → 24 tracks).
 - Keep test tags and labels stable, like the iOS identifiers: `welcomeLabel`, `emptyResponseLabel`, the placeholder text, the scope labels, the artist names, the cards labelled with the track name, and `Country: USA` / `Genre: Rock` on the details screen.
 - `.gitignore` commits only the shared `.idea/` files (`codeStyles/`, `inspectionProfiles/`, `vcs.xml`, `.idea/.gitignore`). Everything else under `.idea/` is per user or regenerated on Gradle sync.
 
