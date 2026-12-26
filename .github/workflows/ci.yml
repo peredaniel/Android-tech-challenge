@@ -34,6 +34,10 @@ jobs:
           # every branch starts from theirs.
           cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main' }}
 
+      - name: Check code style
+        # ktlint through Spotless. Run `./gradlew spotlessApply` to fix violations.
+        run: ./gradlew spotlessCheck
+
       - name: Build
         run: ./gradlew assembleDebug
 
