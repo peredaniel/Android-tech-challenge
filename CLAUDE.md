@@ -25,8 +25,9 @@ The app is built one branch at a time, and each branch is merged into `develop` 
 
 9. ✅ `feature/track-details`: type-safe navigation, the details screen and its ViewModel, the Media3 player, rotation and full screen in landscape, and the details tests (route, UI state and ViewModel).
 
+10. ✅ `testing/snapshot-tests`: Roborazzi snapshots of the home screen, the card, the row and the details screen (the iOS images), recorded in `app/src/test/snapshots` and verified in CI.
+
 Still to do (the plan can change with the user):
-10. `testing/snapshot-tests`: Roborazzi, with the images listed below, verified in CI.
 11. `testing/ui-tests`: instrumented Compose tests with MockWebServer and Hilt test modules, plus the emulator job in CI.
 12. `tooling/coverage-reports`: Kover and Coveralls (the user has to add the repo on coveralls.io).
 13. `documentation/readme`: the full README.
@@ -117,6 +118,7 @@ This is the source of truth for behavior. It matches the iOS app.
 - Images: Coil 3.7.0 (`coil-compose`, `coil-network-okhttp`). Coil is built with Kotlin 2.5 and brings `kotlin-stdlib` 2.5.0 at runtime. That needs no workaround: only Hilt's processor reads Kotlin metadata, and it doesn't read Coil's.
 - Navigation Compose 2.10.2, with type-safe `@Serializable` routes.
 - Video: Media3 1.11.2 (`media3-exoplayer`, and `media3-ui-compose` for `ContentFrame`). Media3's Compose UI is marked `@UnstableApi`, so `TrackPlayer` opts in with `androidx.annotation.OptIn(UnstableApi::class)`: it's the official way to show a player in Compose.
+- Snapshots: Roborazzi 1.84.0 (`roborazzi`, `roborazzi-compose`, `roborazzi-junit-rule`, and its Gradle plugin) on Robolectric 4.18.1, which runs API 37 on the JVM.
 - Tests: MockK 1.14.13 (for Media3's `Player`, an interface too big for a hand-written fake), `lifecycle-viewmodel-testing` 2.11.1 (`viewModelScenario`, which clears the ViewModel on `close()`), JUnit 4.13.2, `kotlin-test` (`assertFailsWith`…), kotlinx-coroutines-test, OkHttp MockWebServer (`mockwebserver3`), AndroidX Test (`ext-junit` 1.3.0, Espresso 3.7.0), Compose UI test.
 - Theme (`ui/theme/`): a fixed Material 3 scheme built from UIKit's system colours (system blue, grays, backgrounds, secondary label), light and dark. **Dynamic colour is off**: the app looks the same on every device, like the iOS app, and the snapshots stay deterministic. The XML window theme has a `values-night` variant, so dark mode doesn't flash white at launch.
 
@@ -171,7 +173,7 @@ MVVM with Android Clean Architecture service and repository layers, like the iOS
   - `SearchResultCardModel(artworkUrl, name, releaseDate)`: built from a `Track`, with the date formatted as `MMM dd, yyyy` in a given `Locale` and `ZoneId` (the device's by default, fixed in tests). A blank artwork URL becomes `null`.
   - `SearchResultRowModel(name, tracks)`: built from an `Artist`, with the tracks newest first.
   - `SearchResultCard` (132 dp wide, 108 dp artwork with 5 dp corners, a 10 dp rounded surface with a light gray shadow, merged semantics so it reads as one element), `SearchResultRow` (bold name and a `LazyRow` keyed by track id) and `ArtworkImage` (Coil `AsyncImage` with `R.drawable.track_placeholder` as placeholder, error and fallback).
-- `ui/home/HomeScreen.kt`: a stateful `HomeScreen` (collects the ViewModel's state) over a stateless one that takes the state and callbacks, which the snapshot tests will render.
+- `ui/home/HomeScreen.kt`: a stateful `HomeScreen` (collects the ViewModel's state) over a stateless one that takes the state and callbacks, which the snapshot tests render.
   - The top bar is a centred `Sing Along!` title (with the loading indicator as its action), the search field and a `SingleChoiceSegmentedButtonRow` with the scopes.
   - The search field is an `OutlinedTextField` with a pill shape, a search icon and a clear button, not Material 3's `SearchBar`: `SearchBar` expands into a full-screen search when focused, and this field is focused all the time. A `LaunchedEffect` waits for the window to have focus, then focuses it and shows the keyboard (the keyboard doesn't open before the window has focus).
   - Scrolling or touching the results list clears the focus, which hides the keyboard.
@@ -179,7 +181,7 @@ MVVM with Android Clean Architecture service and repository layers, like the iOS
 - `ui/SingAlongNavHost.kt`: the iOS `NavigationStack`, which `MainActivity` shows. Tapping a card navigates to `track.toDetailsRoute()` only while the home entry is resumed, and the back button uses `dropUnlessResumed`, so double taps don't open two screens or pop twice.
 - `ui/trackdetails/`: the iOS `Track details` folder.
   - `TrackDetailsRoute`: a `@Serializable` route with the track's name, artist name, artwork and preview URLs (`null` when blank), genre, country and release date (epoch seconds). Passing the fields, rather than an id and a cache of the results, keeps the screen working after process death. `Track.toDetailsRoute()` builds it.
-  - `TrackDetailsUiState`: the iOS `TrackDetailsViewModelType`, built from the route, with the date as `MMMM dd, yyyy` in a given `Locale` and `ZoneId`. Snapshot tests will build it directly, like the iOS `MockTrackDetailsViewModel`.
+  - `TrackDetailsUiState`: the iOS `TrackDetailsViewModelType`, built from the route, with the date as `MMMM dd, yyyy` in a given `Locale` and `ZoneId`. Snapshot tests build it directly, like the iOS `MockTrackDetailsViewModel`.
   - `TrackDetailsViewModel` uses Hilt assisted injection (`@HiltViewModel(assistedFactory = …)`, with the route as `@Assisted`); the screen gets it with `hiltViewModel<TrackDetailsViewModel, TrackDetailsViewModel.Factory> { it.create(route) }`. It owns the `Player`, so rotating (which recreates the activity) doesn't restart the video, and releases it in `onCleared`. `isPlaybackStarted` turns true the first time the player plays and stays true. `onStop` pauses the video and `onStart` resumes it only if it was playing, called from a `LifecycleStartEffect`, so the video pauses in the background.
   - `TrackDetailsScreen`: stateful (view model, lifecycle, rotation) over stateless (`state`, `player`, `isPlaybackStarted`, `onBack`). In portrait: a `TopAppBar` with the track name and a back button, the player at 16:9, and the scrolling information (a box with the 60 dp artwork, the track and artist names, then genre, country and release date). In landscape (`LocalConfiguration.orientation`): the player alone, filling the screen, with the system bars hidden (`WindowInsetsControllerCompat`, shown again by a swipe).
   - Rotation: a `DisposableEffect` sets `SCREEN_ORIENTATION_USER` (follows the sensor unless the user locked the rotation, never upside down, like iOS `.allButUpsideDown`), and restores portrait on dispose, unless `activity.isChangingConfigurations`: the requested orientation survives the activity being recreated.
@@ -202,6 +204,7 @@ Same layers and scenarios as iOS. The iOS test names are a checklist:
   - Row: no tracks, one track, multiple tracks, multiple tracks in dark mode.
   - Details: no URLs, artwork only, preview only, both, both in dark mode, both in landscape, long strings.
   - Use a fixed device config (a Pixel-size phone), a fixed time zone and locale, and **no network**: images come from fakes or show the placeholder.
+  - Done: `testing/SnapshotTest` is the base class (the iOS `SnapshotHelpers`). It runs on Robolectric with native graphics, as a Pixel 10 (`w411dp-h923dp`, 420 dpi), `en-US` and UTC, with `assertScreenSnapshot` (the whole window) and `assertComponentSnapshot` (a component at its natural size, in a `Surface`). Dark mode and landscape are `@Config(qualifiers = "+night")` and `"+land"` on the test. `TestData.mockArtist`/`mockTrack`/`fallbackTrack` port the iOS `Artist.generateArtist`, `Track.generateMock` and `Track.fallback`; the home snapshots get their artists from `DefaultSearchRepository` over `FakeSearchService` (the iOS fixtures). The images are `app/src/test/snapshots/<test class>.<test method>.png`.
 - **UI tests** (iOS XCUITest + Swifter, 23 tests) → instrumented Compose UI tests with `HiltAndroidRule` and MockWebServer serving the iOS stubs. Port every scenario in `iOS-tech-challenge/SingAlongUITests/Source/Tests/`:
   - the app launches,
   - navigation when searching by artist, album and song,
@@ -219,24 +222,28 @@ Same layers and scenarios as iOS. The iOS test names are a checklist:
 ```sh
 ./gradlew spotlessCheck              # code style (spotlessApply fixes it)
 ./gradlew assembleDebug              # build
-./gradlew testDebugUnitTest          # unit tests (and, later, snapshot tests)
+./gradlew testDebugUnitTest          # unit tests (snapshot tests run, but compare nothing)
+./gradlew verifyRoborazziDebug       # unit tests, comparing the snapshots with app/src/test/snapshots
+./gradlew recordRoborazziDebug       # unit tests, recording the snapshots again
 ./gradlew lintDebug                  # Android Lint (report in app/build/reports/)
 ./gradlew connectedDebugAndroidTest  # instrumented tests (needs a device or emulator)
 ```
 
 Locally, the AVD `Pixel_10` (API 37) runs the instrumented tests: `$ANDROID_HOME/emulator/emulator -avd Pixel_10`.
 
-Update this section as tooling lands (style check, snapshots, coverage).
+After a change to the UI, run `recordRoborazziDebug`, look at the changed images (`git diff --stat app/src/test/snapshots`, then open them) and commit them with the change. A failed `verifyRoborazziDebug` leaves `<name>_actual.png` and `<name>_compare.png` in `app/build/outputs/roborazzi/`.
+
+Update this section as tooling lands (coverage).
 
 **CI** (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `develop` and `main` (and by hand, `workflow_dispatch`). Its single job, on `ubuntu-latest` with Temurin JDK 21:
-- runs `spotlessCheck` first, then `assembleDebug`, `lintDebug` and `testDebugUnitTest`, as separate steps so a failure shows where it happened;
+- runs `spotlessCheck` first, then `assembleDebug`, `lintDebug` and `verifyRoborazziDebug` (the unit tests and the snapshots), as separate steps so a failure shows where it happened;
 - caches Gradle with `gradle/actions/setup-gradle`, which also validates the wrapper jar. Only runs on `develop` and `main` write the cache; other branches read it;
 - cancels superseded runs of the same branch (`concurrency`);
-- uploads `app/build/reports` and `app/build/test-results` as the `reports` artifact when it fails.
+- uploads `app/build/reports`, `app/build/test-results` and `app/build/outputs/roborazzi` (the snapshot diffs) as the `reports` artifact when it fails.
 
 compileSdk 37.2 isn't always preinstalled on the runner: AGP downloads it (the runner has the SDK licences accepted).
 
-Still to come: snapshots (`testing/snapshot-tests`), the emulator job (`testing/ui-tests`: `reactivecircus/android-emulator-runner` on `ubuntu-latest` with KVM, or Gradle Managed Devices) and coverage (`tooling/coverage-reports`: Kover XML of the app sources only, with no generated Hilt or Compose code and no tests, uploaded to Coveralls with `coverallsapp/github-action` and `fail-on-error: false`). README badges: CI, Coveralls, min SDK, Kotlin.
+Still to come: the emulator job (`testing/ui-tests`: `reactivecircus/android-emulator-runner` on `ubuntu-latest` with KVM, or Gradle Managed Devices) and coverage (`tooling/coverage-reports`: Kover XML of the app sources only, with no generated Hilt or Compose code and no tests, uploaded to Coveralls with `coverallsapp/github-action` and `fail-on-error: false`). README badges: CI, Coveralls, min SDK, Kotlin.
 
 ## Gotchas
 
@@ -256,6 +263,15 @@ Still to come: snapshots (`testing/snapshot-tests`), the emulator job (`testing/
 - `viewModelScenario` creates the ViewModel lazily, on the first read of `scenario.viewModel`: read it before `close()`, or `onCleared` never runs.
 - When a preview has ended, rotating shows black: the new surface gets no frame from a finished player. iOS keeps the last frame. It's minor and left as is.
 - The first time the details screen hides the system bars, Android shows its own "Viewing full screen" hint. That's system behaviour.
+- Snapshot tests:
+  - `assertComponentSnapshot` wraps the component in a `Surface`: in the app, the `Scaffold` sets the text colour (`LocalContentColor`), and without it text is black, so invisible in dark mode.
+  - The Compose clock is stopped (`mainClock.autoAdvance = false`) and moved 500 ms, so the spinners are always caught at the same frame.
+  - Coil is replaced, in `SnapshotTest`, by an `ImageLoader` with `serviceLoaderEnabled(false)` (an extension function in Coil 3: import `coil3.serviceLoaderEnabled`). It has no network fetcher, so every remote image fails at once and shows the placeholder, as on iOS.
+  - The home search field is focused, so its cursor shows; with the clock stopped, it's always drawn.
+  - Robolectric's native graphics prints many `HWUI … Davey!` lines while the tests run: noise, not errors.
+  - The file names come from the `roborazzi.record.namingStrategy` system property (`testClassAndMethod`), set on the test task in `app/build.gradle.kts`: a Gradle property doesn't reach the tests.
+  - The images are recorded on macOS and verified on Linux in CI. Robolectric should render the same on both; if CI disagrees, take the `_actual.png` images from the `reports` artifact.
+  - `unitTests.isIncludeAndroidResources = true` is needed by Robolectric.
 - `testOptions.unitTests.isReturnDefaultValues = true`: Android APIs like `android.util.Log` return defaults in JVM unit tests instead of throwing "Method … not mocked".
 - JSON fixtures, copied from the iOS unit tests, live in `app/src/test/resources/` and are read with `testing/Fixtures.read("Beatles_artistTerm")`. `testing/FakeSearchService` works like the iOS `MockSearchService`: it serves `<term>_<attribute>.json` (`EmptyResponse_<attribute>.json` for `""`), throws `ParsingError` when there's no fixture, records every search, and can serve a `response` of the test's own. `Jackson_songTerm.json` has 8 results without a preview, which the repository drops (32 → 24 tracks).
 - Keep test tags and labels stable, like the iOS identifiers: `welcomeLabel`, `emptyResponseLabel`, the placeholder text, the scope labels, the artist names, the cards labelled with the track name, and `Country: USA` / `Genre: Rock` on the details screen.

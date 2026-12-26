@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.roborazzi)
 }
 
 kotlin {
@@ -42,6 +43,10 @@ android {
     testOptions {
         // Android APIs such as android.util.Log return default values in JVM unit tests instead of throwing.
         unitTests.isReturnDefaultValues = true
+        // Robolectric, which the snapshot tests run on, needs the app's resources.
+        unitTests.isIncludeAndroidResources = true
+        // Names the snapshots `<test class>.<test method>.png`.
+        unitTests.all { it.systemProperty("roborazzi.record.namingStrategy", "testClassAndMethod") }
     }
     buildFeatures {
         compose = true
@@ -85,12 +90,18 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.kotlinx.serialization)
 
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(libs.androidx.lifecycle.viewmodel.testing)
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockk)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.roborazzi.junit.rule)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
@@ -99,4 +110,10 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+}
+
+// Snapshot tests: `./gradlew recordRoborazziDebug` records the reference images,
+// `./gradlew verifyRoborazziDebug` compares against them.
+roborazzi {
+    outputDir.set(file("src/test/snapshots"))
 }

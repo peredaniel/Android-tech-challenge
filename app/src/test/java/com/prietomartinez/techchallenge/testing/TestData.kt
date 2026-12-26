@@ -28,4 +28,38 @@ object TestData {
         country = "USA",
         releaseDate = releaseDate,
     )
+
+    /**
+     * An artist named `Mock artist number <index + 1>` with `index + 1` tracks, like the iOS
+     * `Artist.generateArtist(index:)`.
+     */
+    fun mockArtist(index: Int): Artist {
+        val artist = Artist(id = index.toLong(), name = "Mock artist number ${index + 1}")
+        return Artist(id = artist.id, name = artist.name, tracks = List(index + 1) { mockTrack(artist, it) })
+    }
+
+    /** Like the iOS `Track.generateMock(artist:index:)`. */
+    fun mockTrack(artist: Artist, index: Int) = Track(
+        id = index.toLong(),
+        artist = artist,
+        name = "Mock track number ${index + 1}",
+        previewUrl = "https://mock-url.com",
+        artworkUrl = "https://mock-url.com",
+        genre = "Rock",
+        country = "USA",
+        releaseDate = Instant.ofEpochSecond(1_571_122_800),
+    )
+
+    /** A track with no name, artwork or release date, like the iOS `Track.fallback`. */
+    val fallbackTrack =
+        Track(
+            id = 0,
+            artist = Artist(id = 0, name = ""),
+            name = "",
+            previewUrl = null,
+            artworkUrl = "",
+            genre = "",
+            country = "",
+            releaseDate = Instant.EPOCH,
+        )
 }
