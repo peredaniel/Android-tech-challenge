@@ -20,15 +20,16 @@ The app is built one branch at a time, and each branch is merged into `develop` 
 4. ✅ `refactor/code-style`: ktlint 1.8 through Spotless (`.editorconfig`, `android_studio` style), Android Lint with warnings as errors, and a style check as the first CI step.
 5. ✅ `feature/search-service`: `SearchResponse`, the Retrofit `SearchApi`, `SearchService`/`DefaultSearchService` with `SearchServiceException`, the Hilt `ConfigurationModule`/`NetworkModule`/`ServiceModule`, and MockWebServer tests.
 6. ✅ `feature/search-repository`: domain `Artist`/`Track`, the `SearchResponse.Result` mappers, `SearchRepository`/`DefaultSearchRepository` bound by `RepositoryModule`, and tests with `FakeSearchService` and the iOS fixtures.
+7. ✅ `feature/home-view-model`: `HomeViewModel` with `HomeUiState`/`HomeContent` and `SearchScope`, and its tests on virtual time. (The planned `feature/home-screen` was split in two, to keep the PRs small.)
 
 Still to do (the plan can change with the user):
-7. `feature/home-screen`: the home ViewModel and UI (search, scopes, debounce, states, rails, cards, placeholder, launcher icon), with ViewModel tests.
-8. `feature/track-details`: navigation, the details screen, the Media3 player, orientation, and the details tests.
-9. `testing/snapshot-tests`: Roborazzi, with the images listed below, verified in CI.
-10. `testing/ui-tests`: instrumented Compose tests with MockWebServer and Hilt test modules, plus the emulator job in CI.
-11. `tooling/coverage-reports`: Kover and Coveralls (the user has to add the repo on coveralls.io).
-12. `documentation/readme`: the full README.
-13. The release PR, `develop -> main`.
+8. `feature/home-screen`: the home UI (search field, scopes, states, rails, cards, error dialog), the track placeholder, the launcher icon and the portrait lock, with the row and card models and their tests.
+9. `feature/track-details`: navigation, the details screen, the Media3 player, orientation, and the details tests (including the iOS "details view model for a track" test, since Hilt creates the details ViewModel from the route).
+10. `testing/snapshot-tests`: Roborazzi, with the images listed below, verified in CI.
+11. `testing/ui-tests`: instrumented Compose tests with MockWebServer and Hilt test modules, plus the emulator job in CI.
+12. `tooling/coverage-reports`: Kover and Coveralls (the user has to add the repo on coveralls.io).
+13. `documentation/readme`: the full README.
+14. The release PR, `develop -> main`.
 
 Update this section in every branch (a final `Update CLAUDE.md after …` commit is fine).
 
@@ -111,6 +112,7 @@ This is the source of truth for behavior. It matches the iOS app.
 - Hilt 2.61 with KSP: `SingAlongApplication` (`@HiltAndroidApp`) and `MainActivity` (`@AndroidEntryPoint`).
 - Code style: Spotless 8.12.0 running ktlint 1.8.0; Android Lint from AGP (see Conventions).
 - Networking: Retrofit 3.0.0 with its kotlinx.serialization converter, OkHttp 5.5.1, kotlinx.serialization 1.13.0 (`org.jetbrains.kotlin.plugin.serialization`), kotlinx.coroutines 1.11.0.
+- `lifecycle-viewmodel` 2.11.1 (`ViewModel`, `viewModelScope`), with `@HiltViewModel`.
 - Tests: JUnit 4.13.2, `kotlin-test` (`assertFailsWith`…), kotlinx-coroutines-test, OkHttp MockWebServer (`mockwebserver3`), AndroidX Test (`ext-junit` 1.3.0, Espresso 3.7.0), Compose UI test.
 - Theme (`ui/theme/`): a fixed Material 3 scheme built from UIKit's system colours (system blue, grays, backgrounds, secondary label), light and dark. **Dynamic colour is off**: the app looks the same on every device, like the iOS app, and the snapshots stay deterministic. The XML window theme has a `values-night` variant, so dark mode doesn't flash white at launch.
 
@@ -155,7 +157,12 @@ MVVM with Android Clean Architecture service and repository layers, like the iOS
   - `SearchRepository` (the iOS `SearchRepositoryType`) and `DefaultSearchRepository`, which searches with `media`/`entity` `musicVideo`, `limit` 200 and the scope's `attribute` (`artistTerm`, `songTerm`, `albumTerm`). It drops the results with no `previewUrl` and groups the rest with `groupBy { artistId }`, which keeps the order in which each artist first appears. Errors pass through.
   - `SearchResultMappers.kt`: `SearchResponse.Result.toArtist()`/`toTrack()`, the iOS `Artist+Mapper`/`Track+Mapper`. They live in the data layer, so `model/` doesn't depend on the API model.
 - `di/RepositoryModule` binds `SearchRepository` to `DefaultSearchRepository`.
-- Planned: `ui/` (home and details screens with their ViewModels, the row and card components).
+- `ui/home/`: the home screen.
+  - `HomeViewModel` (`@HiltViewModel`, the iOS `@Observable` `HomeViewModel`) exposes a `StateFlow<HomeUiState>`: the term, the `SearchScope` (`ARTIST`, `SONG`, `ALBUM`), the `HomeContent` (`Welcome`, `NoMatches(term)`, `Results(artists)`) and the `isLoading`/`isShowingError` flags. The UI calls `onSearchTermChange`, `onSearchScopeChange` and `onErrorDismissed`.
+  - Searching: each change cancels `searchJob` and launches a new one in `viewModelScope` that waits `SEARCH_DELAY` (500 ms) after a term change, or nothing after a scope change. An empty term shows `Welcome` without calling the repository. Results are sorted with `sortedBy { it.name }`; none gives `NoMatches(term)`. A `CancellationException` is rethrown, never shown; any other error logs a warning and sets `isShowingError`, keeping the previous content.
+  - No dispatcher is injected: `viewModelScope` runs on `Dispatchers.Main`, which tests replace (see Gotchas), and the repository is main-safe (Retrofit's `suspend` calls don't block).
+  - Unlike iOS, `HomeViewModel` doesn't create the details screen's view model: Hilt does, from the navigation route (`feature/track-details`).
+- Planned: the home UI, the details screen and its ViewModel, the row and card components.
 
 Update this section as the feature branches land.
 
@@ -219,6 +226,8 @@ Still to come: snapshots (`testing/snapshot-tests`), the emulator job (`testing/
 - UI tests: match MockWebServer requests in a `Dispatcher` by **decoded query parameters**, not by the raw URL. Retrofit encodes spaces as `%20`, while iOS sends `+`.
 - Cleartext traffic to `localhost` (the mock server) needs a network security config, in debug and test builds only.
 - `DefaultSearchServiceTest` builds the real Retrofit from `NetworkModule`, pointed at `MockWebServer.url("/")`. Network errors use `SocketEffect.CloseSocket()` on request start. The cancellation test stalls the response (`SocketEffect.Stall`), starts the search with `CoroutineStart.UNDISPATCHED` (no experimental `runCurrent()`), and checks the OkHttp call was cancelled with an `EventListener`.
+- ViewModel tests use `testing/MainDispatcherRule`, which sets `Dispatchers.Main` to a `StandardTestDispatcher`; `runTest` shares its scheduler, so the 500 ms debounce runs on virtual time (`advanceTimeBy`, `runCurrent`, `advanceUntilIdle`, which need `@OptIn(ExperimentalCoroutinesApi::class)`). `testing/FakeSearchRepository` ports the iOS `MockSearchRepository` ("error" fails, "nothing" is empty, otherwise 5/1/3 artists for artist/song/album, named in reverse order so that sorting is tested), and takes a `responseDelay` to test loading and cancellation. `testing/TestData` builds artists and tracks.
+- `testOptions.unitTests.isReturnDefaultValues = true`: Android APIs like `android.util.Log` return defaults in JVM unit tests instead of throwing "Method … not mocked".
 - JSON fixtures, copied from the iOS unit tests, live in `app/src/test/resources/` and are read with `testing/Fixtures.read("Beatles_artistTerm")`. `testing/FakeSearchService` works like the iOS `MockSearchService`: it serves `<term>_<attribute>.json` (`EmptyResponse_<attribute>.json` for `""`), throws `ParsingError` when there's no fixture, records every search, and can serve a `response` of the test's own. `Jackson_songTerm.json` has 8 results without a preview, which the repository drops (32 → 24 tracks).
 - Keep test tags and labels stable, like the iOS identifiers: `welcomeLabel`, `emptyResponseLabel`, the placeholder text, the scope labels, the artist names, the cards labelled with the track name, and `Country: USA` / `Genre: Rock` on the details screen.
 - `.gitignore` commits only the shared `.idea/` files (`codeStyles/`, `inspectionProfiles/`, `vcs.xml`, `.idea/.gitignore`). Everything else under `.idea/` is per user or regenerated on Gradle sync.
