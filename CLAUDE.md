@@ -26,9 +26,9 @@ The app is built one branch at a time, and each branch is merged into `develop` 
 9. ✅ `feature/track-details`: type-safe navigation, the details screen and its ViewModel, the Media3 player, rotation and full screen in landscape, and the details tests (route, UI state and ViewModel).
 
 10. ✅ `testing/snapshot-tests`: Roborazzi snapshots of the home screen, the card, the row and the details screen (the iOS images), recorded in `app/src/test/snapshots` and verified in CI.
+11. ✅ `testing/ui-tests`: the 23 iOS UI tests as instrumented Compose tests, against a MockWebServer on the device with Hilt's `@TestInstallIn`, plus an emulator job in CI.
 
 Still to do (the plan can change with the user):
-11. `testing/ui-tests`: instrumented Compose tests with MockWebServer and Hilt test modules, plus the emulator job in CI.
 12. `tooling/coverage-reports`: Kover and Coveralls (the user has to add the repo on coveralls.io).
 13. `documentation/readme`: the full README.
 14. The release PR, `develop -> main`.
@@ -119,7 +119,7 @@ This is the source of truth for behavior. It matches the iOS app.
 - Navigation Compose 2.10.2, with type-safe `@Serializable` routes.
 - Video: Media3 1.11.2 (`media3-exoplayer`, and `media3-ui-compose` for `ContentFrame`). Media3's Compose UI is marked `@UnstableApi`, so `TrackPlayer` opts in with `androidx.annotation.OptIn(UnstableApi::class)`: it's the official way to show a player in Compose.
 - Snapshots: Roborazzi 1.84.0 (`roborazzi`, `roborazzi-compose`, `roborazzi-junit-rule`, and its Gradle plugin) on Robolectric 4.18.1, which runs API 37 on the JVM.
-- Tests: MockK 1.14.13 (for Media3's `Player`, an interface too big for a hand-written fake), `lifecycle-viewmodel-testing` 2.11.1 (`viewModelScenario`, which clears the ViewModel on `close()`), JUnit 4.13.2, `kotlin-test` (`assertFailsWith`…), kotlinx-coroutines-test, OkHttp MockWebServer (`mockwebserver3`), AndroidX Test (`ext-junit` 1.3.0, Espresso 3.7.0), Compose UI test.
+- Tests: MockK 1.14.13 (for Media3's `Player`, an interface too big for a hand-written fake), `lifecycle-viewmodel-testing` 2.11.1 (`viewModelScenario`, which clears the ViewModel on `close()`), JUnit 4.13.2, `kotlin-test` (`assertFailsWith`…), kotlinx-coroutines-test, OkHttp MockWebServer (`mockwebserver3`), AndroidX Test (`ext-junit` 1.3.0, `runner` 1.7.0, Espresso 3.7.0), Compose UI test, UI Automator 2.4.1 (rotating the device in the UI tests), `hilt-android-testing` 2.61.
 - Theme (`ui/theme/`): a fixed Material 3 scheme built from UIKit's system colours (system blue, grays, backgrounds, secondary label), light and dark. **Dynamic colour is off**: the app looks the same on every device, like the iOS app, and the snapshots stay deterministic. The XML window theme has a `values-night` variant, so dark mode doesn't flash white at launch.
 
 When adding or updating a dependency, use the latest **stable** version and look it up (Google Maven / Maven Central `maven-metadata.xml`): don't trust versions from memory. The exception is a version held back for compatibility, like Kotlin (see Gotchas): prefer the newest version that works without workarounds.
@@ -213,6 +213,13 @@ Same layers and scenarios as iOS. The iOS test names are a checklist:
   - error and retry for each scope,
   - dismissing the keyboard for each scope, with one result and with many,
   - every scope change: artist→song, artist→album, album→song, album→artist, song→artist, song→album.
+  - Done, in `app/src/androidTest/` (`uitests/ApplicationUiTest`, `NavigationUiTest`, `SearchUiTest`, one test per iOS test, same names without the `test` prefix):
+    - `testing/HiltTestRunner` (the `testInstrumentationRunner`) runs them in `HiltTestApplication`, and `testing/TestConfigurationModule` replaces `ConfigurationModule` with `@TestInstallIn`, pointing the app at the mock server.
+    - `testing/SearchServerRule` (the iOS `MockServer`) runs a `MockWebServer` on the device. Its `Dispatcher` serves the `SearchStub` stubbed for the request's decoded `term` and `attribute`, and a 404 for anything else. `SearchStub.Artist.beatles`, `SearchStub.Song.emptyResponse("Jackson")`… mirror the iOS `SearchStub`, with the responses read from `assets/SearchResponses.json` by route (`artistTerm/Beatles`, `emptyResponse`, `errorResponse`).
+    - The iOS server matches stubs by path only, so any stub answers every search (that's how its "empty response" stub for the term `""` answers `Jackson`, and its album error stub answers every scope). Here stubs match the term and scope, which also checks that the app searches the selected scope. The iOS tests stub an empty response before selecting a scope; the app never searches for an empty term, so these don't.
+    - `testing/UiTest` is the base class (the iOS `BaseUITestCase`): rules in order Hilt, the server, en-US and UTC (the instrumentation runs in the app's process, so `Locale`/`TimeZone.setDefault` reach the app, as iOS pins `en_US`), the device's rotation (reset after each test), then `createAndroidComposeRule<MainActivity>()`. Its helpers wait up to 5 s, as iOS does.
+    - The keyboard check (`assertKeyboardDismissed`) waits for the search field to lose its focus, which is what hides the keyboard, and for the IME insets to be hidden.
+    - Rotation uses UI Automator (`setOrientationLandscape`, which locks the display's rotation, like turning the phone), not `requestedOrientation`, which the details screen sets itself.
 - **Fixtures**:
   - Unit tests: copy them from `iOS-tech-challenge/SingAlongTests/Resources/` (`Beatles_artistTerm.json`, `Jackson_*.json`, `Rebirth_albumTerm.json`, `Lady Madonna_songTerm.json`, `EmptyResponse_*.json`).
   - UI tests: reuse `iOS-tech-challenge/SingAlongUITests/Source/Server responses/SearchResponses.json`. Its top-level keys are `emptyResponse`, `errorResponse`, `albumTerm`, `artistTerm` and `songTerm`; each scope key holds responses keyed by term (`Beatles`, `Jackson`, `Rebirth`, `Lady Madonna`…). The stub routes are in `SingAlongUITests/Source/HttpStubs/SearchStub.swift`.
@@ -229,21 +236,28 @@ Same layers and scenarios as iOS. The iOS test names are a checklist:
 ./gradlew connectedDebugAndroidTest  # instrumented tests (needs a device or emulator)
 ```
 
-Locally, the AVD `Pixel_10` (API 37) runs the instrumented tests: `$ANDROID_HOME/emulator/emulator -avd Pixel_10`.
+Locally, the AVD `Pixel_10` (API 37) runs the instrumented tests: `$ANDROID_HOME/emulator/emulator -avd Pixel_10`. The SDK is at `sdk.dir` in `local.properties` (`~/Library/Android/sdk`); `ANDROID_HOME` may not be set in Claude's shell. One test class: `./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.prietomartinez.techchallenge.uitests.SearchUiTest`. The 23 tests take about 1 min 40 s on the AVD.
 
 After a change to the UI, run `recordRoborazziDebug`, look at the changed images (`git diff --stat app/src/test/snapshots`, then open them) and commit them with the change. A failed `verifyRoborazziDebug` leaves `<name>_actual.png` and `<name>_compare.png` in `app/build/outputs/roborazzi/`.
 
 Update this section as tooling lands (coverage).
 
-**CI** (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `develop` and `main` (and by hand, `workflow_dispatch`). Its single job, on `ubuntu-latest` with Temurin JDK 21:
+**CI** (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `develop` and `main` (and by hand, `workflow_dispatch`). It has two jobs, which run in parallel on `ubuntu-latest` with Temurin JDK 21.
+
+`Build and test`:
 - runs `spotlessCheck` first, then `assembleDebug`, `lintDebug` and `verifyRoborazziDebug` (the unit tests and the snapshots), as separate steps so a failure shows where it happened;
 - caches Gradle with `gradle/actions/setup-gradle`, which also validates the wrapper jar. Only runs on `develop` and `main` write the cache; other branches read it;
 - cancels superseded runs of the same branch (`concurrency`);
 - uploads `app/build/reports`, `app/build/test-results` and `app/build/outputs/roborazzi` (the snapshot diffs) as the `reports` artifact when it fails.
 
+`UI tests`:
+- enables KVM, builds the app and its tests, then runs `connectedDebugAndroidTest` on an emulator started by `reactivecircus/android-emulator-runner` (API 37.2, the `google_atd` image made for tests, `x86_64`, the `pixel_6` profile, animations off);
+- uploads `app/build/reports/androidTests` and `app/build/outputs/androidTest-results` (with logcat) as the `ui-test-reports` artifact when it fails.
+- API 37 system images are named after the minor version (`system-images;android-37.2;google_atd;x86_64`), so `api-level` is `37.2`, not `37`.
+
 compileSdk 37.2 isn't always preinstalled on the runner: AGP downloads it (the runner has the SDK licences accepted).
 
-Still to come: the emulator job (`testing/ui-tests`: `reactivecircus/android-emulator-runner` on `ubuntu-latest` with KVM, or Gradle Managed Devices) and coverage (`tooling/coverage-reports`: Kover XML of the app sources only, with no generated Hilt or Compose code and no tests, uploaded to Coveralls with `coverallsapp/github-action` and `fail-on-error: false`). README badges: CI, Coveralls, min SDK, Kotlin.
+Still to come: coverage (`tooling/coverage-reports`: Kover XML of the app sources only, with no generated Hilt or Compose code and no tests, uploaded to Coveralls with `coverallsapp/github-action` and `fail-on-error: false`). README badges: CI, Coveralls, min SDK, Kotlin.
 
 ## Gotchas
 
@@ -254,7 +268,9 @@ Still to come: the emulator job (`testing/ui-tests`: `reactivecircus/android-emu
 - A running Gradle daemon keeps the `.editorconfig` that ktlint read first: after editing it, run `./gradlew --stop` before `spotlessCheck`, or the old rules still apply.
 - From targetSdk 36, Android ignores orientation locks on large screens (smallest width ≥ 600 dp). The portrait-only home screen rotates there. That's expected: document it, don't fight it.
 - UI tests: match MockWebServer requests in a `Dispatcher` by **decoded query parameters**, not by the raw URL. Retrofit encodes spaces as `%20`, while iOS sends `+`.
-- Cleartext traffic to `localhost` (the mock server) needs a network security config, in debug and test builds only.
+- Cleartext traffic to `localhost` (the mock server) needs a network security config, in debug and test builds only: `app/src/debug/AndroidManifest.xml` adds `res/xml/network_security_config.xml`, which allows it for `localhost` and `127.0.0.1` only. Release builds keep Android's HTTPS-only default.
+- UI tests: a rail composes only the cards on screen, so `tapTrack(name, artist)` scrolls the artist's rail to the card (`performScrollToNode`) before tapping it. On iOS, `Help!` happens to be on screen: it's tied on date with three other Beatles tracks, and the two platforms order ties differently.
+- UI tests: text matchers also match the search field's text, so the helpers that tap exclude it (`!hasSetTextAction()`).
 - `DefaultSearchServiceTest` builds the real Retrofit from `NetworkModule`, pointed at `MockWebServer.url("/")`. Network errors use `SocketEffect.CloseSocket()` on request start. The cancellation test stalls the response (`SocketEffect.Stall`), starts the search with `CoroutineStart.UNDISPATCHED` (no experimental `runCurrent()`), and checks the OkHttp call was cancelled with an `EventListener`.
 - ViewModel tests use `testing/MainDispatcherRule`, which sets `Dispatchers.Main` to a `StandardTestDispatcher`; `runTest` shares its scheduler, so the 500 ms debounce runs on virtual time (`advanceTimeBy`, `runCurrent`, `advanceUntilIdle`, which need `@OptIn(ExperimentalCoroutinesApi::class)`). `testing/FakeSearchRepository` ports the iOS `MockSearchRepository` ("error" fails, "nothing" is empty, otherwise 5/1/3 artists for artist/song/album, named in reverse order so that sorting is tested), and takes a `responseDelay` to test loading and cancellation. `testing/TestData` builds artists and tracks.
 - Lint suppressions, each for a spec requirement: the portrait lock (`LockedOrientationActivity`, `DiscouragedApi`, in the manifest), `Ok` (`ButtonCase`, `Typos`) and the `...` placeholder (`TypographyEllipsis`) in `strings.xml`, and `IconLauncherShape` for the launcher art in `app/lint.xml` (lint wants a transparent foreground; ours is the opaque iOS icon, inset 18% on a white background).
