@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
     alias(libs.plugins.roborazzi)
+    alias(libs.plugins.kover)
 }
 
 kotlin {
@@ -123,4 +124,37 @@ dependencies {
 // `./gradlew verifyRoborazziDebug` compares against them.
 roborazzi {
     outputDir.set(file("src/test/snapshots"))
+}
+
+// Code coverage of the unit and snapshot tests: `./gradlew koverHtmlReportDebug` (to read) or
+// `koverXmlReportDebug` (for Coveralls), in app/build/reports/kover/. Only the app's own code
+// counts: the code Hilt and the Compose compiler generate is left out.
+kover {
+    reports {
+        filters {
+            excludes {
+                classes(
+                    // Hilt and Dagger
+                    "dagger.hilt.internal.aggregatedroot.codegen.*",
+                    "hilt_aggregated_deps.*",
+                    "*.Hilt_*",
+                    "*_HiltModules*",
+                    "*_HiltComponents*",
+                    "*_ComponentTreeDeps",
+                    "*_GeneratedInjector",
+                    "*_Factory",
+                    "*_Factory\$*",
+                    "*_Provide*Factory",
+                    "*_Provide*Factory\$*",
+                    "*_Impl",
+                    "*_MembersInjector",
+                    "*.Dagger*",
+                    // The Compose compiler
+                    "*.ComposableSingletons*",
+                    // Android
+                    "*.BuildConfig",
+                )
+            }
+        }
+    }
 }
