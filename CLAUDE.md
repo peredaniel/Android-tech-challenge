@@ -16,9 +16,9 @@ The app is built one branch at a time, and each branch is merged into `develop` 
 0. ✅ Repository setup: `develop` created from `main` and pushed. `main` stays the default branch.
 1. ✅ `documentation/claude-md`: this file, and a tidier `.gitignore` (only the shared `.idea/` files are committed).
 2. ✅ `tooling/project-setup`: `rootProject.name = "SingAlong"`, `applicationId`/`namespace` `com.prietomartinez.techchallenge`, Gradle 9.9.4, Kotlin 2.4.21, Java 21, up-to-date libraries, Hilt with KSP (`SingAlongApplication` + `@AndroidEntryPoint` `MainActivity`), and a theme with the iOS system colours. `MainActivity` shows a placeholder until the home screen lands.
+3. ✅ `tooling/github-actions`: CI on GitHub Actions (`.github/workflows/ci.yml`): build, Android Lint and unit tests on `ubuntu-latest` with JDK 21.
 
 Still to do (the plan can change with the user):
-3. `tooling/github-actions`: CI that builds the app and runs the unit tests.
 4. `refactor/code-style`: ktlint through Spotless, plus Android Lint, in Gradle and in CI.
 5. `feature/search-service`: API models, Retrofit service, errors, Hilt network module, MockWebServer tests.
 6. `feature/search-repository`: domain models, mappers and repository, with fake-service tests and JSON fixtures.
@@ -181,7 +181,15 @@ Locally, the AVD `Pixel_10` (API 37) runs the instrumented tests: `$ANDROID_HOME
 
 Update this section as tooling lands (style check, snapshots, coverage).
 
-**CI** (planned, `.github/workflows/ci.yml`): runs on pull requests and on pushes to `develop` and `main`. It runs the style check and lint first, then the build, the unit and snapshot tests, and the instrumented tests on an emulator (`reactivecircus/android-emulator-runner` on `ubuntu-latest` with KVM, or Gradle Managed Devices). It caches Gradle with `gradle/actions/setup-gradle`, cancels superseded runs (`concurrency`), and uploads the reports as an artifact when it fails. Coverage (app sources only: no generated Hilt or Compose code, no tests) goes to Coveralls with `coverallsapp/github-action` and `fail-on-error: false`. README badges: CI, Coveralls, min SDK, Kotlin.
+**CI** (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `develop` and `main` (and by hand, `workflow_dispatch`). Its single job, on `ubuntu-latest` with Temurin JDK 21:
+- runs `assembleDebug`, `lintDebug` and `testDebugUnitTest`, as separate steps so a failure shows where it happened;
+- caches Gradle with `gradle/actions/setup-gradle`, which also validates the wrapper jar. Only runs on `develop` and `main` write the cache; other branches read it;
+- cancels superseded runs of the same branch (`concurrency`);
+- uploads `app/build/reports` and `app/build/test-results` as the `reports` artifact when it fails.
+
+compileSdk 37.2 isn't always preinstalled on the runner: AGP downloads it (the runner has the SDK licences accepted).
+
+Still to come: the style check (`refactor/code-style`, first step), snapshots (`testing/snapshot-tests`), the emulator job (`testing/ui-tests`: `reactivecircus/android-emulator-runner` on `ubuntu-latest` with KVM, or Gradle Managed Devices) and coverage (`tooling/coverage-reports`: Kover XML of the app sources only, with no generated Hilt or Compose code and no tests, uploaded to Coveralls with `coverallsapp/github-action` and `fail-on-error: false`). README badges: CI, Coveralls, min SDK, Kotlin.
 
 ## Gotchas
 
