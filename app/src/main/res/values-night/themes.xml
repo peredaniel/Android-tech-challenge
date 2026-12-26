@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- The dark variant of the window theme, so that dark mode doesn't flash a white window at launch. -->
+    <style name="Theme.SingAlong" parent="android:Theme.Material.NoActionBar" />
+</resources>
