@@ -1,0 +1,196 @@
+# CLAUDE.md
+
+Guidance for working in this repository. It is the Android version of **Sing Along!**, an iOS app that already exists: [iOS-tech-challenge](https://github.com/peredaniel/iOS-tech-challenge) (locally at `../iOS-tech-challenge`). Read that repo's `README.md` (design reasoning) and `CLAUDE.md` (architecture and pitfalls) before making design decisions here.
+
+## Project
+
+**Sing Along!** (Gradle project `SingAlong`) searches the iTunes Search API for music videos by artist, song or album, groups the results by artist (an alphabetical list with a horizontal rail of tracks per artist) and plays a video preview on a details screen with no controls.
+
+The Android app must **behave the same** as the iOS app and follow the **same architecture and process**, but be written the way Android code is normally written. Don't port Swift idioms literally: when Android has its own convention, follow it and say so in the README.
+
+Both apps are portfolio pieces. Clean architecture, good tests, CI and a readable history of small pull requests matter as much as a working app.
+
+## Current status (December 2026)
+
+The app is built one branch at a time, and each branch is merged into `develop` through a PR. Done so far:
+0. ✅ Repository setup: `develop` created from `main` and pushed. `main` stays the default branch.
+1. ✅ `documentation/claude-md`: this file, and a tidier `.gitignore` (only the shared `.idea/` files are committed).
+
+Still to do (the plan can change with the user):
+2. `tooling/project-setup`: update the version catalog and the template libraries, Java toolchain 21, Hilt + KSP, `@HiltAndroidApp` application and `@AndroidEntryPoint` activity, app name and theme, `rootProject.name = "SingAlong"`, `applicationId`/`namespace` `com.prietomartinez.techchallenge`.
+3. `tooling/github-actions`: CI that builds the app and runs the unit tests.
+4. `refactor/code-style`: ktlint through Spotless, plus Android Lint, in Gradle and in CI.
+5. `feature/search-service`: API models, Retrofit service, errors, Hilt network module, MockWebServer tests.
+6. `feature/search-repository`: domain models, mappers and repository, with fake-service tests and JSON fixtures.
+7. `feature/home-screen`: the home ViewModel and UI (search, scopes, debounce, states, rails, cards, placeholder, launcher icon), with ViewModel tests.
+8. `feature/track-details`: navigation, the details screen, the Media3 player, orientation, and the details tests.
+9. `testing/snapshot-tests`: Roborazzi, with the images listed below, verified in CI.
+10. `testing/ui-tests`: instrumented Compose tests with MockWebServer and Hilt test modules, plus the emulator job in CI.
+11. `tooling/coverage-reports`: Kover and Coveralls (the user has to add the repo on coveralls.io).
+12. `documentation/readme`: the full README.
+13. The release PR, `develop -> main`.
+
+Update this section in every branch (a final `Update CLAUDE.md after …` commit is fine).
+
+## Decisions (confirmed with the user)
+
+- Gradle `rootProject.name` is `SingAlong`. The launcher label (`app_name`) is `Sing Along!`.
+- `applicationId` and `namespace` are `com.prietomartinez.techchallenge`: the iOS bundle id `com.prieto-martinez.tech-challenge` without the hyphens, which Android doesn't allow.
+- Kotlin, Jetpack Compose (Material 3) and Hilt.
+- Snapshot tests use **Roborazzi** (JVM, Robolectric, no emulator).
+- The scope selector (`Artist` / `Song` / `Album`) is **always visible**, unlike iOS, where the scope bar appears only while the search field is focused. The field is focused on appear anyway, so this differs little from iOS.
+- **No fastlane.** The iOS repo needs it because `xcodebuild` is verbose; Gradle tasks are enough here.
+
+## Specification
+
+This is the source of truth for behavior. It matches the iOS app.
+
+### Network
+
+- `GET {baseUrl}/search?term=<term>&media=musicVideo&entity=musicVideo&attribute=<scope>&limit=200`
+  - `baseUrl` is `https://itunes.apple.com`.
+  - `attribute` is `artistTerm`, `songTerm` or `albumTerm`.
+  - iOS replaces spaces in the term with `+`. Retrofit encodes them as `%20`, which the API accepts too.
+- Response: `{ "resultCount": Int, "results": [Result] }`. The fields used from each `Result` are `artistId` (Int), `artistName`, `trackId` (Int), `trackName`, `artworkUrl100`, `previewUrl` (**optional**), `primaryGenreName`, `country` and `releaseDate` (ISO 8601, e.g. `2013-03-29T07:00:00Z`). Ignore unknown keys.
+- Errors have their own types, matching the iOS `SearchServiceError`: invalid URL, unexpected status code (any non-2xx, with the code) and parsing error. Network errors pass through unchanged. **Cancellation is never an error.**
+
+### Domain
+
+- `Artist(id, name, tracks)`, equal by id. `Track(id, artist, name, previewUrl, artworkUrl, genre, country, releaseDate)`, equal by id.
+- The repository has three use cases, `searchMusicVideos(artist|song|album)`. It:
+  - **drops results with no `previewUrl`**,
+  - groups the rest by `artistId`, keeping the order in which each artist first appears.
+- The home ViewModel sorts artists **alphabetically by name**. Each artist's rail shows its tracks **newest first**.
+
+### Home screen (portrait only)
+
+- Title `Sing Along!`.
+- The search field's placeholder is `Type in to search...`. The field is **always visible**, and it is **focused with the keyboard up** whenever the screen appears, including on back navigation.
+- Three scopes, in this order: `Artist` (the default), `Song`, `Album`.
+- Searches run as the user types:
+  - Typing searches 0.5 s after the last keystroke, and only for the last term.
+  - Changing the scope searches **at once**.
+  - Each new search **cancels the one in flight**, including its HTTP request.
+  - Clearing the term goes back to the welcome message.
+- Content states:
+  - **Welcome**: `Search for your favorite artists, songs or albums and sing along!` + blank line + `🎵`, in the secondary colour, centred.
+  - **No matches**: `No matches found for your search:` / `'<term>'` / blank line / `🤯`, centred. Never an alert.
+  - **Results**: a vertical list of artists. Each artist has a bold name and a **horizontal rail of track cards**.
+  - **Error**: a dialog titled `Something went wrong`, with the message `An error occurred while executing your search. Please try again later.` and a single `Ok` button. The previous results stay on screen.
+- A small progress indicator shows while a search runs. Scrolling or tapping the list hides the keyboard.
+- Track card (about 132 dp wide):
+  - 108 dp artwork with 5 dp rounded corners and a local placeholder while it loads or if it fails,
+  - the track name on one line,
+  - the release date as `MMM dd, yyyy` in the secondary colour,
+  - a 10 dp rounded card with a light shadow.
+- Tapping a card opens the details screen.
+
+### Details screen (can rotate)
+
+- In portrait:
+  - the video at the top, full width, **16:9**, on black,
+  - below it, a box with a 60 dp artwork, the track name and the artist name,
+  - then `Genre: <genre>`, `Country: <country>` and `Release date: <MMMM dd, yyyy>`.
+- The top bar shows the track name.
+- The video **autoplays with no controls at all** and stops when it ends (no loop). A white spinner shows until playback starts.
+- With no preview URL, the player area shows `This video preview is not available.`
+- In landscape, the video fills the screen on black, and the system bars and the top bar are hidden. **Rotating must not restart playback.**
+- Leaving the screen stops the video and puts the app back to portrait-only.
+
+### Assets
+
+- The track placeholder comes from `iOS-tech-challenge/SingAlong/Assets.xcassets/track-placeholder.imageset/`.
+- The launcher icon is an adaptive icon based on `iOS-tech-challenge/SingAlong/Assets.xcassets/AppIcon.appiconset/music_icon_1024.png`.
+
+## Stack (as of this branch)
+
+The Android Studio template, not yet updated: AGP 9.5.3, Gradle 9.6, Kotlin 2.2.10, compile and target SDK 37, min SDK 28, a version catalog (`gradle/libs.versions.toml`) and the Compose BOM. The template libraries are old (`core-ktx` 1.10.1, `lifecycle` 2.6.1, `activity-compose` 1.8.0, `espresso` 3.5.1, Java 11), and `tooling/project-setup` updates them.
+
+When adding or updating a dependency, use the latest **stable** version and look it up: don't trust versions from memory.
+
+Planned (from the brief; to be confirmed against current versions in each branch):
+
+| Concern | iOS | Android |
+| --- | --- | --- |
+| UI | SwiftUI | Compose + Material 3: `SearchBar`, a `SegmentedButton` row for the scopes, `LazyColumn` with a `LazyRow` per artist, `AlertDialog` |
+| Navigation | `NavigationStack` | Navigation Compose with type-safe routes. Pass the track by id and keep the results in the repository or a cache, or pass a serializable track. |
+| State | `@Observable` `@MainActor` view model | `ViewModel` + `StateFlow` of a UI state (`Welcome` / `NoMatches(term)` / `Results(artists)`) plus loading and error flags, collected with `collectAsStateWithLifecycle` |
+| Concurrency | async/await, Swift 6 strict concurrency | Coroutines in `viewModelScope`. Keep the current search `Job` and cancel it, debouncing with `delay(500)`, or use a `Flow` with `debounce`/`mapLatest`. Dispatchers are injected so tests control time. |
+| Networking | `URLSession`, `JSONDecoder` | Retrofit + OkHttp + kotlinx.serialization (`ignoreUnknownKeys = true`) |
+| Images | `AsyncImage` | Coil 3 `AsyncImage` with placeholder and error images |
+| Video | `AVPlayerViewController`, no controls | Media3 ExoPlayer with no controller (`useController = false` or Media3's Compose UI), owned by the details ViewModel (or kept across configuration changes) so rotating doesn't restart it |
+| DI | Constructor injection, config JSON | Hilt: `@HiltViewModel`, with modules for `baseUrl`, OkHttp, Retrofit and the service/repository bindings. Interfaces (`SearchService`, `SearchRepository`) are bound so tests can swap them. |
+| Config | `AppConfiguration_<env>.json` | `baseUrl` provided by a Hilt module; UI tests replace it with `@TestInstallIn` to point at the mock server |
+| Orientation | `OrientationController` + `AppDelegate` | A single activity locked to portrait. The details screen sets `requestedOrientation` in a `DisposableEffect` and restores it on dispose. |
+| Snapshots | SnapshotTesting | Roborazzi |
+| UI tests | XCUITest + Swifter | Instrumented Compose UI tests with `HiltAndroidRule` and OkHttp MockWebServer |
+| Style | SwiftFormat | ktlint (official Kotlin/Android style) through Spotless, plus Android Lint, with an `.editorconfig` |
+| Coverage | `xccov` → LCOV → Coveralls | Kover (or JaCoCo) XML → Coveralls |
+
+## Architecture (planned)
+
+MVVM with Android Clean Architecture service and repository layers, like the iOS app, under `com.prietomartinez.techchallenge`:
+- **Service**: `SearchService` (interface) with a Retrofit implementation that builds the `/search` request and decodes `SearchResponse`. It throws the service errors described in the spec and passes network errors through.
+- **Repository**: `SearchRepository` (interface) with the three `suspend` use cases, mapping `SearchResponse` to the domain `Artist`/`Track` through mappers.
+- **UI**: home screen + `HomeViewModel`, details screen + `TrackDetailsViewModel` (which owns the player), and the row (an artist and their rail) and card (a track) components with small UI models.
+- **DI**: Hilt modules provide `baseUrl`, OkHttp, Retrofit and the service/repository bindings.
+
+Update this section with the real package layout as the feature branches land.
+
+## Tests (port the iOS suite)
+
+Same layers and scenarios as iOS. The iOS test names are a checklist:
+- **Service** (iOS `SearchServiceTests` with `MockURLProtocol`) → OkHttp **MockWebServer**: requests the right path and query; decodes the response; throws on non-2xx; throws a parsing error on an invalid body; passes network errors through; fails on an invalid base URL.
+- **Repository** (iOS `SearchRepositoryTests`, fake service with JSON fixtures). For each scope: an empty term gives an empty result; a single artist; multiple artists; an error. Also test the artist and track mappers.
+- **Home ViewModel** (iOS `HomeViewModelTests`, fake repository) → `kotlinx-coroutines-test` (`runTest`, virtual time), and Turbine if it helps: initial welcome; artist, song and album searches; results sorted by name; typing quickly only searches for the last term; a scope change searches immediately; no matches; clearing the term shows the welcome message; an error shows the dialog and keeps the previous results; the details state for a track.
+- **Small models**: card (date format, fallback track), row (tracks newest first, no tracks) and details (public API).
+- **Snapshots** (Roborazzi), matching the iOS images:
+  - Home: initial, multiple results, multiple results in dark mode, a single result, no results.
+  - Card: valid, valid in dark mode, fallback.
+  - Row: no tracks, one track, multiple tracks, multiple tracks in dark mode.
+  - Details: no URLs, artwork only, preview only, both, both in dark mode, both in landscape, long strings.
+  - Use a fixed device config (a Pixel-size phone), a fixed time zone and locale, and **no network**: images come from fakes or show the placeholder.
+- **UI tests** (iOS XCUITest + Swifter, 23 tests) → instrumented Compose UI tests with `HiltAndroidRule` and MockWebServer serving the iOS stubs. Port every scenario in `iOS-tech-challenge/SingAlongUITests/Source/Tests/`:
+  - the app launches,
+  - navigation when searching by artist, album and song,
+  - scrolling vertically and horizontally,
+  - empty responses for each scope,
+  - error and retry for each scope,
+  - dismissing the keyboard for each scope, with one result and with many,
+  - every scope change: artist→song, artist→album, album→song, album→artist, song→artist, song→album.
+- **Fixtures**:
+  - Unit tests: copy them from `iOS-tech-challenge/SingAlongTests/Resources/` (`Beatles_artistTerm.json`, `Jackson_*.json`, `Rebirth_albumTerm.json`, `Lady Madonna_songTerm.json`, `EmptyResponse_*.json`).
+  - UI tests: reuse `iOS-tech-challenge/SingAlongUITests/Source/Server responses/SearchResponses.json`. Its top-level keys are `emptyResponse`, `errorResponse`, `albumTerm`, `artistTerm` and `songTerm`; each scope key holds responses keyed by term (`Beatles`, `Jackson`, `Rebirth`, `Lady Madonna`…). The stub routes are in `SingAlongUITests/Source/HttpStubs/SearchStub.swift`.
+
+## Build and test
+
+```sh
+./gradlew assembleDebug          # build
+./gradlew testDebugUnitTest      # unit tests (and, later, snapshot tests)
+./gradlew connectedDebugAndroidTest  # instrumented tests (needs a device or emulator)
+```
+
+Update this section as tooling lands (style check, snapshots, coverage).
+
+**CI** (planned, `.github/workflows/ci.yml`): runs on pull requests and on pushes to `develop` and `main`. It runs the style check and lint first, then the build, the unit and snapshot tests, and the instrumented tests on an emulator (`reactivecircus/android-emulator-runner` on `ubuntu-latest` with KVM, or Gradle Managed Devices). It caches Gradle with `gradle/actions/setup-gradle`, cancels superseded runs (`concurrency`), and uploads the reports as an artifact when it fails. Coverage (app sources only: no generated Hilt or Compose code, no tests) goes to Coveralls with `coverallsapp/github-action` and `fail-on-error: false`. README badges: CI, Coveralls, min SDK, Kotlin.
+
+## Gotchas
+
+- From targetSdk 36, Android ignores orientation locks on large screens (smallest width ≥ 600 dp). The portrait-only home screen rotates there. That's expected: document it, don't fight it.
+- UI tests: match MockWebServer requests in a `Dispatcher` by **decoded query parameters**, not by the raw URL. Retrofit encodes spaces as `%20`, while iOS sends `+`.
+- Cleartext traffic to `localhost` (the mock server) needs a network security config, in debug and test builds only.
+- Keep test tags and labels stable, like the iOS identifiers: `welcomeLabel`, `emptyResponseLabel`, the placeholder text, the scope labels, the artist names, the cards labelled with the track name, and `Country: USA` / `Genre: Rock` on the details screen.
+- `.gitignore` commits only the shared `.idea/` files (`codeStyles/`, `inspectionProfiles/`, `vcs.xml`, `.idea/.gitignore`). Everything else under `.idea/` is per user or regenerated on Gradle sync.
+
+## Conventions and process
+
+- **Code style**: the official Kotlin and Android style (`kotlin.code.style=official`), enforced by ktlint once `refactor/code-style` lands.
+- **Branching**: a GitFlow variant. `main` gets releases and stays the default branch (like `master` on iOS). `develop` is the integration branch. Use **one branch per task**, named by topic: `documentation/`, `feature/`, `frameworks/`, `refactor/`, `reskin/`, `testing/`, `tooling/`. Every branch merges into `develop` through a PR. `develop` → `main` happens through a release PR titled `develop -> main`. **Never delete branches**, remote or local: they are part of the portfolio history.
+- **One branch at a time**: finish the branch (code, tests, this file's status, local build and tests green), then stop and report to the user. Wait for a go-ahead before starting the next one. **Ask before pushing or opening a PR.** The user merges; Claude never merges.
+- **Small PRs**: one concern each, small enough to review in a few minutes. From the CI branch on, every PR needs green CI before it's merged.
+- **PRs**: always open them with an explicit `--base develop` (GitHub would otherwise target `main`).
+  - Title: `[Topic] Short title`, with the topic being the branch folder in title case: `[Documentation]`, `[Feature]`, `[Frameworks]`, `[Refactor]`, `[Re-skin]`, `[Testing]` or `[Tooling]`.
+  - Body: first-person plural, opening with "We …", usually followed by "In particular:" and `*` bullets. See iOS PRs #20 onwards for examples.
+- **Commits**: short imperative sentences ending with a period (e.g. `Add the search service.`). End commit messages and PR bodies with the attribution lines the harness specifies.
+- **README**: written like the iOS README. It explains the reasoning (architecture, DI, concurrency, UI, tests, tools, branching), states the spec, lists the PRs in a table, links to the iOS repo, notes where Android conventions differ from iOS, and says the work was done with Claude Code.
+- Never put the user's email or other personal details in files, commits or requests to external services.
