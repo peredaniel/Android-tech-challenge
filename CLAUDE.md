@@ -17,9 +17,9 @@ The app is built one branch at a time, and each branch is merged into `develop` 
 1. ✅ `documentation/claude-md`: this file, and a tidier `.gitignore` (only the shared `.idea/` files are committed).
 2. ✅ `tooling/project-setup`: `rootProject.name = "SingAlong"`, `applicationId`/`namespace` `com.prietomartinez.techchallenge`, Gradle 9.9.4, Kotlin 2.4.21, Java 21, up-to-date libraries, Hilt with KSP (`SingAlongApplication` + `@AndroidEntryPoint` `MainActivity`), and a theme with the iOS system colours. `MainActivity` shows a placeholder until the home screen lands.
 3. ✅ `tooling/github-actions`: CI on GitHub Actions (`.github/workflows/ci.yml`): build, Android Lint and unit tests on `ubuntu-latest` with JDK 21.
+4. ✅ `refactor/code-style`: ktlint 1.8 through Spotless (`.editorconfig`, `android_studio` style), Android Lint with warnings as errors, and a style check as the first CI step.
 
 Still to do (the plan can change with the user):
-4. `refactor/code-style`: ktlint through Spotless, plus Android Lint, in Gradle and in CI.
 5. `feature/search-service`: API models, Retrofit service, errors, Hilt network module, MockWebServer tests.
 6. `feature/search-repository`: domain models, mappers and repository, with fake-service tests and JSON fixtures.
 7. `feature/home-screen`: the home ViewModel and UI (search, scopes, debounce, states, rails, cards, placeholder, launcher icon), with ViewModel tests.
@@ -109,6 +109,7 @@ This is the source of truth for behavior. It matches the iOS app.
 - compileSdk 37.2 (`release(37) { minorApiLevel = 2 }`: Compose 1.13 needs the 37.1 APIs or later), targetSdk 37, minSdk 28.
 - Compose BOM 2026.12.00 (Compose 1.13, Material 3), `activity-compose` 1.13.1, `core-ktx` 1.20.0, `lifecycle` 2.11.1.
 - Hilt 2.61 with KSP: `SingAlongApplication` (`@HiltAndroidApp`) and `MainActivity` (`@AndroidEntryPoint`).
+- Code style: Spotless 8.12.0 running ktlint 1.8.0; Android Lint from AGP (see Conventions).
 - Tests: JUnit 4.13.2, AndroidX Test (`ext-junit` 1.3.0, Espresso 3.7.0), Compose UI test.
 - Theme (`ui/theme/`): a fixed Material 3 scheme built from UIKit's system colours (system blue, grays, backgrounds, secondary label), light and dark. **Dynamic colour is off**: the app looks the same on every device, like the iOS app, and the snapshots stay deterministic. The XML window theme has a `values-night` variant, so dark mode doesn't flash white at launch.
 
@@ -171,6 +172,7 @@ Same layers and scenarios as iOS. The iOS test names are a checklist:
 ## Build and test
 
 ```sh
+./gradlew spotlessCheck              # code style (spotlessApply fixes it)
 ./gradlew assembleDebug              # build
 ./gradlew testDebugUnitTest          # unit tests (and, later, snapshot tests)
 ./gradlew lintDebug                  # Android Lint (report in app/build/reports/)
@@ -182,19 +184,22 @@ Locally, the AVD `Pixel_10` (API 37) runs the instrumented tests: `$ANDROID_HOME
 Update this section as tooling lands (style check, snapshots, coverage).
 
 **CI** (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `develop` and `main` (and by hand, `workflow_dispatch`). Its single job, on `ubuntu-latest` with Temurin JDK 21:
-- runs `assembleDebug`, `lintDebug` and `testDebugUnitTest`, as separate steps so a failure shows where it happened;
+- runs `spotlessCheck` first, then `assembleDebug`, `lintDebug` and `testDebugUnitTest`, as separate steps so a failure shows where it happened;
 - caches Gradle with `gradle/actions/setup-gradle`, which also validates the wrapper jar. Only runs on `develop` and `main` write the cache; other branches read it;
 - cancels superseded runs of the same branch (`concurrency`);
 - uploads `app/build/reports` and `app/build/test-results` as the `reports` artifact when it fails.
 
 compileSdk 37.2 isn't always preinstalled on the runner: AGP downloads it (the runner has the SDK licences accepted).
 
-Still to come: the style check (`refactor/code-style`, first step), snapshots (`testing/snapshot-tests`), the emulator job (`testing/ui-tests`: `reactivecircus/android-emulator-runner` on `ubuntu-latest` with KVM, or Gradle Managed Devices) and coverage (`tooling/coverage-reports`: Kover XML of the app sources only, with no generated Hilt or Compose code and no tests, uploaded to Coveralls with `coverallsapp/github-action` and `fail-on-error: false`). README badges: CI, Coveralls, min SDK, Kotlin.
+Still to come: snapshots (`testing/snapshot-tests`), the emulator job (`testing/ui-tests`: `reactivecircus/android-emulator-runner` on `ubuntu-latest` with KVM, or Gradle Managed Devices) and coverage (`tooling/coverage-reports`: Kover XML of the app sources only, with no generated Hilt or Compose code and no tests, uploaded to Coveralls with `coverallsapp/github-action` and `fail-on-error: false`). README badges: CI, Coveralls, min SDK, Kotlin.
 
 ## Gotchas
 
 - AGP 9 compiles Kotlin itself (no `org.jetbrains.kotlin.android` plugin in the app module) and only depends on KGP 2.2.10. The root build file declares `kotlin-android` with `apply false` so that KGP 2.4.21 is on the classpath: keep it, and keep the Compose compiler plugin on the same `kotlin` version.
 - **Kotlin stays on 2.4.x** although 2.5.0 is out: Hilt 2.61's processor reads Kotlin metadata through `kotlin-metadata-jvm` 2.3.21, which supports metadata up to 2.4 only ("Provided Metadata instance has version 2.5.0"). Overriding that library on the KSP classpath works, but the user chose the conventional fix: stay on 2.4.x until a Hilt release supports Kotlin 2.5. Don't add the override.
+- **ktlint stays on 1.x**: ktlint 2.0 moved to new Maven coordinates (`io.github.ktlint.core`), and Spotless 8.12 can only run 1.x. Move to ktlint 2 when Spotless supports it.
+- **No Compose ktlint rules** (`io.nlopez.compose.rules`): with their rule set loaded through Spotless's `customRuleSets`, ktlint ignores the `.editorconfig` settings (trailing commas were removed, for example), and the fix would be repeating `.editorconfig` in a Gradle override. Android Lint already runs the Compose checks that ship inside the Compose libraries (`ModifierParameter`, `ComposableNaming`…). Their 0.7.0 release also needs ktlint 2: 0.6.10 is the last one for ktlint 1.x.
+- A running Gradle daemon keeps the `.editorconfig` that ktlint read first: after editing it, run `./gradlew --stop` before `spotlessCheck`, or the old rules still apply.
 - From targetSdk 36, Android ignores orientation locks on large screens (smallest width ≥ 600 dp). The portrait-only home screen rotates there. That's expected: document it, don't fight it.
 - UI tests: match MockWebServer requests in a `Dispatcher` by **decoded query parameters**, not by the raw URL. Retrofit encodes spaces as `%20`, while iOS sends `+`.
 - Cleartext traffic to `localhost` (the mock server) needs a network security config, in debug and test builds only.
@@ -203,7 +208,10 @@ Still to come: the style check (`refactor/code-style`, first step), snapshots (`
 
 ## Conventions and process
 
-- **Code style**: the official Kotlin and Android style (`kotlin.code.style=official`), enforced by ktlint once `refactor/code-style` lands.
+- **Code style**: the Android Kotlin style guide, as ktlint's `android_studio` code style implements it, which matches Android Studio's formatter (`kotlin.code.style=official`). The rules live in `.editorconfig`: 4-space indentation, 120-column lines, and trailing commas allowed (the Kotlin coding conventions recommend them). Android Studio reads `.editorconfig` too.
+  - Fix: `./gradlew spotlessApply` before committing. Check only: `./gradlew spotlessCheck`, which CI runs first and which fails on any violation.
+  - Spotless also checks the Gradle scripts (`*.gradle.kts`) and trims trailing whitespace and adds the final newline in Markdown, TOML, YAML, `.gitignore` and `.editorconfig`.
+  - **Android Lint** (`./gradlew lintDebug`) treats warnings as errors. The checks that look up new releases online (`AndroidGradlePluginVersion`, `GradleDependency`, `NewerVersionAvailable`) are disabled: their result changes when a library is released, not when the repo changes, and some versions are held back on purpose.
 - **Branching**: a GitFlow variant. `main` gets releases and stays the default branch (like `master` on iOS). `develop` is the integration branch. Use **one branch per task**, named by topic: `documentation/`, `feature/`, `frameworks/`, `refactor/`, `reskin/`, `testing/`, `tooling/`. Every branch merges into `develop` through a PR. `develop` → `main` happens through a release PR titled `develop -> main`. **Never delete branches**, remote or local: they are part of the portfolio history.
 - **One branch at a time**: finish the branch (code, tests, this file's status, local build and tests green), then stop and report to the user. Wait for a go-ahead before starting the next one. **Ask before pushing or opening a PR.** The user merges; Claude never merges.
 - **Small PRs**: one concern each, small enough to review in a few minutes. From the CI branch on, every PR needs green CI before it's merged.

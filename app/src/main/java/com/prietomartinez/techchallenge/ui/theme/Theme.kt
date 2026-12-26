@@ -44,10 +44,7 @@ private val DarkColorScheme =
  * every device, like the iOS app, and the snapshot tests stay deterministic.
  */
 @Composable
-fun SingAlongTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit,
-) {
+fun SingAlongTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
         typography = Typography,

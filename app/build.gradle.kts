@@ -41,6 +41,18 @@ android {
     buildFeatures {
         compose = true
     }
+    lint {
+        warningsAsErrors = true
+        // These checks look up the newest releases online, so their result changes without any
+        // change in the repository: a new library release would break CI. Versions are updated on
+        // purpose instead, and some are held back on purpose (see CLAUDE.md).
+        disable +=
+            setOf(
+                "AndroidGradlePluginVersion",
+                "GradleDependency",
+                "NewerVersionAvailable",
+            )
+    }
 }
 
 dependencies {
