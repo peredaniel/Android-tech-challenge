@@ -1,3 +1,17 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Sing Along!</string>
+
+    <!-- Home screen -->
+    <!-- The iOS text, which the UI tests look for. -->
+    <string name="search_placeholder" tools:ignore="TypographyEllipsis">Type in to search...</string>
+    <string name="search_clear">Clear</string>
+    <string name="search_scope_artist">Artist</string>
+    <string name="search_scope_song">Song</string>
+    <string name="search_scope_album">Album</string>
+    <string name="home_welcome">Search for your favorite artists, songs or albums and sing along!\n\n🎵</string>
+    <string name="home_no_matches">No matches found for your search:\n\'%1$s\'\n\n🤯</string>
+    <string name="home_loading">Searching</string>
+    <string name="search_error_title">Something went wrong</string>
+    <string name="search_error_message">An error occurred while executing your search. Please try again later.</string>
+    <string name="search_error_ok" tools:ignore="ButtonCase,Typos">Ok</string>
 </resources>
