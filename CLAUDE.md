@@ -21,11 +21,11 @@ The app is built one branch at a time, and each branch is merged into `develop` 
 5. ✅ `feature/search-service`: `SearchResponse`, the Retrofit `SearchApi`, `SearchService`/`DefaultSearchService` with `SearchServiceException`, the Hilt `ConfigurationModule`/`NetworkModule`/`ServiceModule`, and MockWebServer tests.
 6. ✅ `feature/search-repository`: domain `Artist`/`Track`, the `SearchResponse.Result` mappers, `SearchRepository`/`DefaultSearchRepository` bound by `RepositoryModule`, and tests with `FakeSearchService` and the iOS fixtures.
 7. ✅ `feature/home-view-model`: `HomeViewModel` with `HomeUiState`/`HomeContent` and `SearchScope`, and its tests on virtual time. (The planned `feature/home-screen` was split in two, to keep the PRs small.)
-
 8. ✅ `feature/home-screen`: the home UI (search field, scopes, states, rails, cards, error dialog) with Coil, the track placeholder, the adaptive launcher icon and the portrait lock, with the row and card models and their tests.
 
+9. ✅ `feature/track-details`: type-safe navigation, the details screen and its ViewModel, the Media3 player, rotation and full screen in landscape, and the details tests (route, UI state and ViewModel).
+
 Still to do (the plan can change with the user):
-9. `feature/track-details`: navigation, the details screen, the Media3 player, orientation, and the details tests (including the iOS "details view model for a track" test, since Hilt creates the details ViewModel from the route).
 10. `testing/snapshot-tests`: Roborazzi, with the images listed below, verified in CI.
 11. `testing/ui-tests`: instrumented Compose tests with MockWebServer and Hilt test modules, plus the emulator job in CI.
 12. `tooling/coverage-reports`: Kover and Coveralls (the user has to add the repo on coveralls.io).
@@ -115,7 +115,9 @@ This is the source of truth for behavior. It matches the iOS app.
 - Networking: Retrofit 3.0.0 with its kotlinx.serialization converter, OkHttp 5.5.1, kotlinx.serialization 1.13.0 (`org.jetbrains.kotlin.plugin.serialization`), kotlinx.coroutines 1.11.0.
 - `lifecycle-viewmodel` 2.11.1 (`ViewModel`, `viewModelScope`), with `@HiltViewModel`; `lifecycle-runtime-compose` 2.11.1 (`collectAsStateWithLifecycle`) and `androidx.hilt:hilt-lifecycle-viewmodel-compose` 1.4.0 (`hiltViewModel()`).
 - Images: Coil 3.7.0 (`coil-compose`, `coil-network-okhttp`). Coil is built with Kotlin 2.5 and brings `kotlin-stdlib` 2.5.0 at runtime. That needs no workaround: only Hilt's processor reads Kotlin metadata, and it doesn't read Coil's.
-- Tests: JUnit 4.13.2, `kotlin-test` (`assertFailsWith`…), kotlinx-coroutines-test, OkHttp MockWebServer (`mockwebserver3`), AndroidX Test (`ext-junit` 1.3.0, Espresso 3.7.0), Compose UI test.
+- Navigation Compose 2.10.2, with type-safe `@Serializable` routes.
+- Video: Media3 1.11.2 (`media3-exoplayer`, and `media3-ui-compose` for `ContentFrame`). Media3's Compose UI is marked `@UnstableApi`, so `TrackPlayer` opts in with `androidx.annotation.OptIn(UnstableApi::class)`: it's the official way to show a player in Compose.
+- Tests: MockK 1.14.13 (for Media3's `Player`, an interface too big for a hand-written fake), `lifecycle-viewmodel-testing` 2.11.1 (`viewModelScenario`, which clears the ViewModel on `close()`), JUnit 4.13.2, `kotlin-test` (`assertFailsWith`…), kotlinx-coroutines-test, OkHttp MockWebServer (`mockwebserver3`), AndroidX Test (`ext-junit` 1.3.0, Espresso 3.7.0), Compose UI test.
 - Theme (`ui/theme/`): a fixed Material 3 scheme built from UIKit's system colours (system blue, grays, backgrounds, secondary label), light and dark. **Dynamic colour is off**: the app looks the same on every device, like the iOS app, and the snapshots stay deterministic. The XML window theme has a `values-night` variant, so dark mode doesn't flash white at launch.
 
 When adding or updating a dependency, use the latest **stable** version and look it up (Google Maven / Maven Central `maven-metadata.xml`): don't trust versions from memory. The exception is a version held back for compatibility, like Kotlin (see Gotchas): prefer the newest version that works without workarounds.
@@ -125,7 +127,7 @@ Planned for the coming branches (from the brief; check the current versions in e
 | Concern | iOS | Android |
 | --- | --- | --- |
 | UI | SwiftUI | Compose + Material 3: `SearchBar`, a `SegmentedButton` row for the scopes, `LazyColumn` with a `LazyRow` per artist, `AlertDialog` |
-| Navigation | `NavigationStack` | Navigation Compose with type-safe routes. Pass the track by id and keep the results in the repository or a cache, or pass a serializable track. |
+| Navigation | `NavigationStack` | Navigation Compose with type-safe routes. The details route carries the track's fields, so no cache is needed and the screen survives process death. |
 | State | `@Observable` `@MainActor` view model | `ViewModel` + `StateFlow` of a UI state (`Welcome` / `NoMatches(term)` / `Results(artists)`) plus loading and error flags, collected with `collectAsStateWithLifecycle` |
 | Concurrency | async/await, Swift 6 strict concurrency | Coroutines in `viewModelScope`. Keep the current search `Job` and cancel it, debouncing with `delay(500)`, or use a `Flow` with `debounce`/`mapLatest`. Dispatchers are injected so tests control time. |
 | Networking | `URLSession`, `JSONDecoder` | Retrofit + OkHttp + kotlinx.serialization (`ignoreUnknownKeys = true`) |
@@ -163,7 +165,8 @@ MVVM with Android Clean Architecture service and repository layers, like the iOS
   - `HomeViewModel` (`@HiltViewModel`, the iOS `@Observable` `HomeViewModel`) exposes a `StateFlow<HomeUiState>`: the term, the `SearchScope` (`ARTIST`, `SONG`, `ALBUM`), the `HomeContent` (`Welcome`, `NoMatches(term)`, `Results(artists)`) and the `isLoading`/`isShowingError` flags. The UI calls `onSearchTermChange`, `onSearchScopeChange` and `onErrorDismissed`.
   - Searching: each change cancels `searchJob` and launches a new one in `viewModelScope` that waits `SEARCH_DELAY` (500 ms) after a term change, or nothing after a scope change. An empty term shows `Welcome` without calling the repository. Results are sorted with `sortedBy { it.name }`; none gives `NoMatches(term)`. A `CancellationException` is rethrown, never shown; any other error logs a warning and sets `isShowingError`, keeping the previous content.
   - No dispatcher is injected: `viewModelScope` runs on `Dispatchers.Main`, which tests replace (see Gotchas), and the repository is main-safe (Retrofit's `suspend` calls don't block).
-  - Unlike iOS, `HomeViewModel` doesn't create the details screen's view model: Hilt does, from the navigation route (`feature/track-details`).
+  - Unlike iOS, `HomeViewModel` doesn't create the details screen's view model: Hilt does, from the navigation route.
+  - `HomeRoute` is its navigation route.
 - `ui/components/`: the iOS `Components` folder.
   - `SearchResultCardModel(artworkUrl, name, releaseDate)`: built from a `Track`, with the date formatted as `MMM dd, yyyy` in a given `Locale` and `ZoneId` (the device's by default, fixed in tests). A blank artwork URL becomes `null`.
   - `SearchResultRowModel(name, tracks)`: built from an `Artist`, with the tracks newest first.
@@ -173,8 +176,16 @@ MVVM with Android Clean Architecture service and repository layers, like the iOS
   - The search field is an `OutlinedTextField` with a pill shape, a search icon and a clear button, not Material 3's `SearchBar`: `SearchBar` expands into a full-screen search when focused, and this field is focused all the time. A `LaunchedEffect` waits for the window to have focus, then focuses it and shows the keyboard (the keyboard doesn't open before the window has focus).
   - Scrolling or touching the results list clears the focus, which hides the keyboard.
   - `HomeTestTags`: `welcomeLabel`, `emptyResponseLabel` (as on iOS), `searchField`, `loadingIndicator`, `resultsList`.
-  - `MainActivity` shows `HomeScreen` until navigation lands; tapping a card does nothing yet.
-- Planned: the details screen and its ViewModel, and navigation.
+- `ui/SingAlongNavHost.kt`: the iOS `NavigationStack`, which `MainActivity` shows. Tapping a card navigates to `track.toDetailsRoute()` only while the home entry is resumed, and the back button uses `dropUnlessResumed`, so double taps don't open two screens or pop twice.
+- `ui/trackdetails/`: the iOS `Track details` folder.
+  - `TrackDetailsRoute`: a `@Serializable` route with the track's name, artist name, artwork and preview URLs (`null` when blank), genre, country and release date (epoch seconds). Passing the fields, rather than an id and a cache of the results, keeps the screen working after process death. `Track.toDetailsRoute()` builds it.
+  - `TrackDetailsUiState`: the iOS `TrackDetailsViewModelType`, built from the route, with the date as `MMMM dd, yyyy` in a given `Locale` and `ZoneId`. Snapshot tests will build it directly, like the iOS `MockTrackDetailsViewModel`.
+  - `TrackDetailsViewModel` uses Hilt assisted injection (`@HiltViewModel(assistedFactory = …)`, with the route as `@Assisted`); the screen gets it with `hiltViewModel<TrackDetailsViewModel, TrackDetailsViewModel.Factory> { it.create(route) }`. It owns the `Player`, so rotating (which recreates the activity) doesn't restart the video, and releases it in `onCleared`. `isPlaybackStarted` turns true the first time the player plays and stays true. `onStop` pauses the video and `onStart` resumes it only if it was playing, called from a `LifecycleStartEffect`, so the video pauses in the background.
+  - `TrackDetailsScreen`: stateful (view model, lifecycle, rotation) over stateless (`state`, `player`, `isPlaybackStarted`, `onBack`). In portrait: a `TopAppBar` with the track name and a back button, the player at 16:9, and the scrolling information (a box with the 60 dp artwork, the track and artist names, then genre, country and release date). In landscape (`LocalConfiguration.orientation`): the player alone, filling the screen, with the system bars hidden (`WindowInsetsControllerCompat`, shown again by a swipe).
+  - Rotation: a `DisposableEffect` sets `SCREEN_ORIENTATION_USER` (follows the sensor unless the user locked the rotation, never upside down, like iOS `.allButUpsideDown`), and restores portrait on dispose, unless `activity.isChangingConfigurations`: the requested orientation survives the activity being recreated.
+- `ui/trackplayer/`: the iOS `Track player` folder.
+  - `TrackPlayerFactory` (the iOS `TrackPlayerViewModel`) creates a player for a preview URL. `ExoTrackPlayerFactory` builds an ExoPlayer that handles audio focus and headphones being unplugged, sets the media item and `playWhenReady`, and prepares it. `di/PlayerModule` binds it.
+  - `TrackPlayer`: black, with Media3's `ContentFrame` (no controls, `ContentScale.Fit`), a white spinner until playback starts, or `This video preview is not available.` with no preview URL. `player` can be `null` (snapshots), which shows the spinner. `TrackPlayerTestTags`: `trackPlayer`, `trackPlayerLoadingIndicator`. `TrackDetailsTestTags.INFORMATION` is `trackInformation`.
 
 Update this section as the feature branches land.
 
@@ -242,6 +253,9 @@ Still to come: snapshots (`testing/snapshot-tests`), the emulator job (`testing/
 - Lint suppressions, each for a spec requirement: the portrait lock (`LockedOrientationActivity`, `DiscouragedApi`, in the manifest), `Ok` (`ButtonCase`, `Typos`) and the `...` placeholder (`TypographyEllipsis`) in `strings.xml`, and `IconLauncherShape` for the launcher art in `app/lint.xml` (lint wants a transparent foreground; ours is the opaque iOS icon, inset 18% on a white background).
 - The launcher icon is adaptive: a white background colour, the iOS icon (`drawable-nodpi/ic_launcher_art.png`, 432 px) as foreground, and a black silhouette of the note (`ic_launcher_monochrome_art.png`) for themed icons. The track placeholder is in `drawable-mdpi` to `drawable-xxhdpi` (the iOS 1x, 2x and 3x images, plus a resized hdpi one).
 - The theme sets `secondaryContainer` to a light system blue, so the selected scope is blue like the iOS scope bar instead of Material's default purple.
+- `viewModelScenario` creates the ViewModel lazily, on the first read of `scenario.viewModel`: read it before `close()`, or `onCleared` never runs.
+- When a preview has ended, rotating shows black: the new surface gets no frame from a finished player. iOS keeps the last frame. It's minor and left as is.
+- The first time the details screen hides the system bars, Android shows its own "Viewing full screen" hint. That's system behaviour.
 - `testOptions.unitTests.isReturnDefaultValues = true`: Android APIs like `android.util.Log` return defaults in JVM unit tests instead of throwing "Method … not mocked".
 - JSON fixtures, copied from the iOS unit tests, live in `app/src/test/resources/` and are read with `testing/Fixtures.read("Beatles_artistTerm")`. `testing/FakeSearchService` works like the iOS `MockSearchService`: it serves `<term>_<attribute>.json` (`EmptyResponse_<attribute>.json` for `""`), throws `ParsingError` when there's no fixture, records every search, and can serve a `response` of the test's own. `Jackson_songTerm.json` has 8 results without a preview, which the repository drops (32 → 24 tracks).
 - Keep test tags and labels stable, like the iOS identifiers: `welcomeLabel`, `emptyResponseLabel`, the placeholder text, the scope labels, the artist names, the cards labelled with the track name, and `Country: USA` / `Genre: Rock` on the details screen.
